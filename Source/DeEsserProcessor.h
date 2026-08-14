@@ -9,7 +9,7 @@ public:
     void prepare(double sampleRate, int samplesPerBlock)
     {
         fs = sampleRate;
-        bpL.reset(); bpR.reset(); detector.reset();
+        bpL.reset(); bpR.reset();
         detectorRelease = 0.05f;
     }
 
@@ -37,36 +37,30 @@ public:
 
         for (int n = 0; n < numSamps; ++n)
         {
-            float side = 0.0f;
-            // compute sidechain level
-            if (numCh > 0) side += std::abs(buffer.getReadPointer(0)[n]);
-            if (numCh > 1) side += std::abs(buffer.getReadPointer(1)[n]);
-            side *= 0.5f;
+            // process bandpass per channel to get band content
+            float inL = (numCh > 0) ? buffer.getReadPointer(0)[n] : 0.0f;
+            float inR = (numCh > 1) ? buffer.getReadPointer(1)[n] : inL;
 
-            // filter sidechain through bandpass by processing single-sample blocks
-            float scL = bpL.processSample(0, buffer.getReadPointer(0)[n]);
-            float scR = bpR.processSample(1, (numCh>1)?buffer.getReadPointer(1)[n]:buffer.getReadPointer(0)[n]);
+            float bandL = bpL.processSample(inL);
+            float bandR = bpR.processSample(inR);
 
-            float sc = 0.5f * (std::abs(scL) + std::abs(scR));
+            float sc = 0.5f * (std::abs(bandL) + std::abs(bandR));
             float scDb = (sc <= 1e-8f) ? -120.0f : juce::Decibels::gainToDecibels(sc);
 
             float desiredReduction = 0.0f;
             if (scDb > thr)
-                desiredReduction = (scDb - thr) * amt; // linear dB reduction
+                desiredReduction = (scDb - thr) * amt; // dB reduction
 
             // smoothing detector
             float coef = std::exp(-1.0f / (detectorRelease * (float)fs));
             env = desiredReduction * (1.0f - coef) + env * coef;
             float redLin = juce::Decibels::decibelsToGain(-env);
 
-            // apply reduction to band: approximate by filtering signal and scaling band
-            for (int ch = 0; ch < numCh; ++ch)
-            {
-                float in = buffer.getReadPointer(ch)[n];
-                float band = (ch==0) ? bpL.processSample(ch, in) : bpR.processSample(ch, in);
-                float out = in - band * (1.0f - redLin);
-                buffer.getWritePointer(ch)[n] = out;
-            }
+            // apply reduction to band: subtract scaled band from input
+            if (numCh > 0)
+                buffer.getWritePointer(0)[n] = inL - bandL * (1.0f - redLin);
+            if (numCh > 1)
+                buffer.getWritePointer(1)[n] = inR - bandR * (1.0f - redLin);
         }
     }
 

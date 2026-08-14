@@ -55,20 +55,14 @@ public:
 
         updateAll();
 
-        const int numCh = buffer.getNumChannels();
-        const int numSamps = buffer.getNumSamples();
+        // create a dsp::AudioBlock from the whole buffer and process it
+        juce::dsp::AudioBlock<float> block (buffer);
+        juce::dsp::ProcessContextReplacing<float> ctx(block);
 
-        for (int ch = 0; ch < numCh; ++ch)
-        {
-            auto* data = buffer.getWritePointer(ch);
-            juce::dsp::AudioBlock<float> block (data, 1, (size_t)numSamps);
-            juce::dsp::ProcessContextReplacing<float> ctx(block);
-
-            low.process(ctx);
-            mid1.process(ctx);
-            mid2.process(ctx);
-            high.process(ctx);
-        }
+        low.process(ctx);
+        mid1.process(ctx);
+        mid2.process(ctx);
+        high.process(ctx);
     }
 
 private:

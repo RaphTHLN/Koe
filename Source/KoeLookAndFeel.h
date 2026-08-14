@@ -1,10 +1,10 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 
-class VoxframeLookAndFeel : public juce::LookAndFeel_V4
+class KoeLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
-    VoxframeLookAndFeel()
+    KoeLookAndFeel()
     {
         setColour(juce::Slider::thumbColourId, juce::Colour(0xffe0e0e0));
         setColour(juce::ToggleButton::textColourId, juce::Colours::black);

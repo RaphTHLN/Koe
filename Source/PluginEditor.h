@@ -1,6 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
-#include "VoxframeLookAndFeel.h"
+#include "KoeLookAndFeel.h"
 
 class MyFirstGainAudioProcessorEditor : public juce::AudioProcessorEditor
 {
@@ -12,7 +12,7 @@ public:
     void resized() override;
 private:
     MyFirstGainAudioProcessor& audioProcessor;
-    VoxframeLookAndFeel lookAndFeel;
+    KoeLookAndFeel lookAndFeel;
 
     // HPF
     juce::ToggleButton hpfToggle { "HPF" };
