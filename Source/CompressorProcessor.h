@@ -9,7 +9,15 @@ public:
     void prepare(double sampleRate, int samplesPerBlock)
     {
         fs = sampleRate;
+
+        juce::dsp::ProcessSpec spec;
+        spec.sampleRate = sampleRate;
+        spec.maximumBlockSize = (juce::uint32) samplesPerBlock;
+        spec.numChannels = 2;
+
+        comp.prepare(spec);
         comp.reset();
+
         comp.setAttack(10.0f);
         comp.setRelease(100.0f);
         comp.setRatio(3.0f);
@@ -20,9 +28,9 @@ public:
 
     void setEnabled(bool e) noexcept { enabled.store(e); }
     void setThreshold(float db) { comp.setThreshold(db); }
-    void setRatio(float r) { comp.setRatio(r); }
-    void setAttackMs(float a) { comp.setAttack(a); }
-    void setReleaseMs(float r) { comp.setRelease(r); }
+    void setRatio(float r) { comp.setRatio(juce::jmax(1.0f, r)); }
+    void setAttackMs(float a) { comp.setAttack(juce::jmax(0.1f, a)); }
+    void setReleaseMs(float r) { comp.setRelease(juce::jmax(1.0f, r)); }
     void setMakeupDb(float db) { makeup.store(db); }
     void setKneeDb(float k) { knee.store(k); }
 
