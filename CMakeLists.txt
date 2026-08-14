@@ -4,7 +4,7 @@ project(Koe VERSION 1.0.0)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_subdirectory(/home/aelth/Téléchargements/JUCE JUCE)
+add_subdirectory(JUCE JUCE)
 
 juce_add_plugin(Koe
     COMPANY_NAME "Aelth"
