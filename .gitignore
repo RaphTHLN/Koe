@@ -1,0 +1,35 @@
+# Build
+/build/
+/CMakeFiles/
+/CMakeCache.txt
+/cmake_install.cmake
+/Makefile
+/*.o
+/*.obj
+/*.so
+/*.dll
+/*.dylib
+
+# IDEs
+.vscode/
+.idea/
+*.sublime-workspace
+
+# macOS
+.DS_Store
+
+# JUCE temp
+/JuceLibraryCode/
+
+# Editor backup
+*~
+
+# Logs
+*.log
+
+# Plugins
+*.vst3
+
+# Node / npm lock (if ever present)
+node_modules/
+package-lock.json
