@@ -108,6 +108,22 @@ void MyFirstGainAudioProcessor::prepareToPlay(double sampleRate, int samplesPerB
 
 void MyFirstGainAudioProcessor::releaseResources() {}
 
+bool MyFirstGainAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
+{
+    // On accepte mono ou stereo, en entrée comme en sortie, mais input et output
+    // doivent matcher (pas de conversion mono->stereo implicite ici)
+    const auto& mainOut = layouts.getMainOutputChannelSet();
+    const auto& mainIn  = layouts.getMainInputChannelSet();
+
+    if (mainOut != juce::AudioChannelSet::mono() && mainOut != juce::AudioChannelSet::stereo())
+        return false;
+
+    if (mainIn != mainOut)
+        return false;
+
+    return true;
+}
+
 void MyFirstGainAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     // HPF
