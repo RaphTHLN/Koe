@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 
 KoeAudioProcessor::KoeAudioProcessor()
     : AudioProcessor (BusesProperties()
@@ -122,6 +123,7 @@ void KoeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         float* x = mono.data();
 
         input.process (buffer, numIn, start, n, x);
+        storePeak (inputPeak, x, n);
         highPass.process (x, n);
         denoiser.process (x, n);
         gate.process (x, n);
@@ -130,16 +132,29 @@ void KoeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         tone.process (x, n);
         deesser.process (x, n);
         limiter.process (x, n);
+        storePeak (outputPeak, x, n);
 
         for (int ch = 0; ch < numOut; ++ch)
             buffer.copyFrom (ch, start, x, n);
     }
 }
 
+void KoeAudioProcessor::storePeak (std::atomic<float>& target, const float* x, int n) noexcept
+{
+    float peak = 0.0f;
+    for (int i = 0; i < n; ++i)
+        peak = std::max (peak, std::abs (x[i]));
+
+    // Keep the maximum until the UI reads (and resets) it.
+    float current = target.load (std::memory_order_relaxed);
+    while (peak > current && ! target.compare_exchange_weak (current, peak, std::memory_order_relaxed))
+    {
+    }
+}
+
 juce::AudioProcessorEditor* KoeAudioProcessor::createEditor()
 {
-    // Temporary: the custom UI comes in the next phase.
-    return new juce::GenericAudioProcessorEditor (*this);
+    return new KoeAudioProcessorEditor (*this);
 }
 
 void KoeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)

@@ -46,6 +46,21 @@ public:
     /** Most gain reduction (<= 0 dB) applied during the last processed block. */
     float getGainReductionDb() const noexcept { return gainReduction.load (std::memory_order_relaxed); }
 
+    /** Static curve: gain change (dB, <= 0) for a level `overDb` above the
+        threshold, with a quadratic knee. Shared with the UI's transfer graph. */
+    static float gainComputer (float overDb, float ratio, float kneeDb) noexcept
+    {
+        const float slope = 1.0f / std::max (1.0f, ratio) - 1.0f; // <= 0
+
+        if (kneeDb > 0.0f && 2.0f * std::abs (overDb) <= kneeDb)
+        {
+            const float t = overDb + 0.5f * kneeDb;
+            return slope * t * t / (2.0f * kneeDb);
+        }
+
+        return overDb > 0.0f ? slope * overDb : 0.0f;
+    }
+
     void process (float* x, int numSamples) noexcept
     {
         if (fade.isOff())
@@ -54,7 +69,7 @@ public:
             return;
         }
 
-        const float slope = 1.0f / std::max (1.0f, current.ratio) - 1.0f; // <= 0
+        const float ratio = current.ratio;
         const float knee = current.kneeDb;
         const float threshold = current.thresholdDb;
         float mostReduction = 0.0f;
@@ -62,18 +77,7 @@ public:
         for (int i = 0; i < numSamples; ++i)
         {
             const float dry = x[i];
-            const float over = gainToDb (std::abs (dry)) - threshold;
-
-            float targetDb = 0.0f;
-            if (knee > 0.0f && 2.0f * std::abs (over) <= knee)
-            {
-                const float t = over + 0.5f * knee;
-                targetDb = slope * t * t / (2.0f * knee);
-            }
-            else if (over > 0.0f)
-            {
-                targetDb = slope * over;
-            }
+            const float targetDb = gainComputer (gainToDb (std::abs (dry)) - threshold, ratio, knee);
 
             const float coeff = targetDb < gainDb ? attackCoeff : releaseCoeff;
             gainDb = targetDb + (gainDb - targetDb) * coeff;

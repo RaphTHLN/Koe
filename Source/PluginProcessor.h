@@ -51,15 +51,24 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
-    // Status for the future UI (meters, warnings).
+    // Status and metering for the UI (read from the message thread).
     bool isDenoiserAvailable() const noexcept { return denoiser.isAvailable(); }
     float getVoiceProbability() const noexcept { return denoiser.getVoiceProbability(); }
+    bool isGateOpen() const noexcept { return gate.isGateOpen(); }
     float getCompressorReductionDb() const noexcept { return compressor.getGainReductionDb(); }
     float getDeEsserReductionDb() const noexcept { return deesser.getGainReductionDb(); }
     float getLimiterReductionDb() const noexcept { return limiter.getGainReductionDb(); }
 
+    /** Highest absolute sample since the previous call (linear), after the input stage. */
+    float takeInputPeak() noexcept { return inputPeak.exchange (0.0f, std::memory_order_relaxed); }
+    /** Highest absolute sample since the previous call (linear), at the output. */
+    float takeOutputPeak() noexcept { return outputPeak.exchange (0.0f, std::memory_order_relaxed); }
+
 private:
     void updateSettings() noexcept;
+    static void storePeak (std::atomic<float>& target, const float* x, int n) noexcept;
+
+    std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
 
     koe::ParameterRefs params; // must be declared after apvts
 

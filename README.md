@@ -2,13 +2,22 @@
 
 Channel strip vocal en VST3, pensé pour un micro sur Discord (via Elgato Wave Link sous Windows).
 
+![Interface de Koe](docs/screenshot.png)
+
 Toute la chaîne travaille en mono :
 
 **Input** (choix L / R / L+R, trim) → **HPF** → **Denoiser** (RNNoise) → **Gate** → **EQ** 4 bandes → **Compresseur** → **Tone** (Low End / Mid Drive / Air) → **De-esser** → **Sortie** (gain + limiteur à lookahead)
 
 - Latence : 480 échantillons (trame RNNoise) + 2 ms (lookahead du limiteur), soit environ 12 ms à 48 kHz.
 - Le denoiser exige **48 kHz**. À une autre fréquence, il reste en bypass.
-- L'interface est temporaire : c'est l'éditeur générique de JUCE.
+
+## Interface
+- **Potards** : glisser pour régler, double-clic pour revenir à la valeur par défaut.
+- **Égaliseur** : glisser un point de la courbe pour régler sa fréquence et son gain. La molette règle le Q des médiums, et un double-clic remet le gain à 0 dB.
+- **Gate** : glisser verticalement les cases Attaque, Maintien et Relâche.
+- **Vumètres** : niveaux d'entrée et de sortie, réduction de gain du compresseur, du de-esser et du limiteur, probabilité de voix détectée par RNNoise, état du gate.
+- Un module coupé apparaît grisé.
+- La fenêtre est redimensionnable (proportions conservées) et se souvient de sa taille.
 
 ## Compiler
 
@@ -35,4 +44,5 @@ cmake --build build --target Koe_VST3 Koe_Standalone
 L'application autonome (`build/Koe_artefacts/Standalone/Koe`) permet de tester avec le micro.
 
 ## Licences
-RNNoise (Jean-Marc Valin, Xiph.Org Foundation, Mozilla, Amazon et al.) est sous licence BSD 3-clause. Voir `ThirdParty/rnnoise/COPYING`.
+- RNNoise (Jean-Marc Valin, Xiph.Org Foundation, Mozilla, Amazon et al.) est sous licence BSD 3-clause. Voir `ThirdParty/rnnoise/COPYING`.
+- Les polices intégrées (Inter, Space Grotesk, Noto Sans JP) sont sous licence SIL Open Font License 1.1. Voir `Resources/Fonts/`.

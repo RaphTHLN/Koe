@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DspUtils.h"
+#include <atomic>
 
 namespace koe
 {
@@ -45,10 +46,16 @@ public:
             reset();
     }
 
+    /** Whether the gate was open at the end of the last processed block. */
+    bool isGateOpen() const noexcept { return openFlag.load (std::memory_order_relaxed); }
+
     void process (float* x, int numSamples) noexcept
     {
         if (fade.isOff())
+        {
+            openFlag.store (true, std::memory_order_relaxed);
             return;
+        }
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -78,6 +85,8 @@ public:
             const float wet = dry * gain;
             x[i] = dry + fade.next() * (wet - dry);
         }
+
+        openFlag.store (isOpen, std::memory_order_relaxed);
     }
 
 private:
@@ -104,5 +113,6 @@ private:
     float envelope = 0.0f, gain = 0.0f;
     bool isOpen = false;
     int holdLeft = 0;
+    std::atomic<bool> openFlag { false };
 };
 } // namespace koe

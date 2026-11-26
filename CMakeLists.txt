@@ -51,8 +51,27 @@ juce_add_plugin(Koe
 target_sources(Koe
     PRIVATE
         Source/PluginProcessor.cpp
+        Source/PluginEditor.cpp
         Source/Parameters.cpp
-        Source/DSP/Denoiser.cpp)
+        Source/DSP/Denoiser.cpp
+        Source/UI/KoeLookAndFeel.cpp
+        Source/UI/Widgets.cpp
+        Source/UI/Graphs.cpp)
+
+# Fonts embedded in the plugin (SIL OFL 1.1, licences in Resources/Fonts).
+juce_add_binary_data(KoeAssets
+    NAMESPACE KoeAssets
+    HEADER_NAME KoeAssets.h
+    SOURCES
+        Resources/Fonts/Inter-Regular.ttf
+        Resources/Fonts/Inter-SemiBold.ttf
+        Resources/Fonts/SpaceGrotesk-SemiBold-Koe.ttf
+        Resources/Fonts/NotoSansJP-Bold-Koe.ttf)
+
+# The UI strings are UTF-8 (French).
+if(MSVC)
+    target_compile_options(Koe PRIVATE /utf-8)
+endif()
 
 target_compile_definitions(Koe
     PUBLIC
@@ -63,6 +82,7 @@ target_compile_definitions(Koe
 target_link_libraries(Koe
     PRIVATE
         rnnoise
+        KoeAssets
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags
