@@ -1,27 +1,35 @@
 #pragma once
+
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <vector>
-#include <array>
-#include <atomic>
-#include <cstdint>
 
-#include "HPFProcessor.h"
-#include "GateProcessor.h"
-#include "EQProcessor.h"
-#include "CompressorProcessor.h"
-#include "DeEsserProcessor.h"
-#include "OutputLimiter.h"
+#include "Parameters.h"
+#include "DSP/InputStage.h"
+#include "DSP/HighPass.h"
+#include "DSP/Denoiser.h"
+#include "DSP/Gate.h"
+#include "DSP/Equalizer.h"
+#include "DSP/Compressor.h"
+#include "DSP/ToneShaper.h"
+#include "DSP/DeEsser.h"
+#include "DSP/Limiter.h"
 
-class MyFirstGainAudioProcessor : public juce::AudioProcessor
+/** Koe, vocal channel strip.
+    The whole chain runs in mono:
+    Input -> HPF -> Denoiser -> Gate -> EQ -> Compressor -> Tone -> De-esser -> Output/Limiter,
+    and the result is copied to every output channel. */
+class KoeAudioProcessor final : public juce::AudioProcessor
 {
 public:
-    MyFirstGainAudioProcessor();
-    ~MyFirstGainAudioProcessor() override;
+    KoeAudioProcessor();
+    ~KoeAudioProcessor() override = default;
 
-    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override;
-    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
-    bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -29,31 +37,43 @@ public:
     const juce::String getName() const override { return "Koe"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
-    void changeProgramName(int, const juce::String&) override {}
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
 
-    void getStateInformation(juce::MemoryBlock&) override;
-    void setStateInformation(const void*, int) override;
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState apvts;
 
+    // Status for the future UI (meters, warnings).
+    bool isDenoiserAvailable() const noexcept { return denoiser.isAvailable(); }
+    float getVoiceProbability() const noexcept { return denoiser.getVoiceProbability(); }
+    float getCompressorReductionDb() const noexcept { return compressor.getGainReductionDb(); }
+    float getDeEsserReductionDb() const noexcept { return deesser.getGainReductionDb(); }
+    float getLimiterReductionDb() const noexcept { return limiter.getGainReductionDb(); }
+
 private:
-    juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    void updateSettings() noexcept;
 
-    // Module instances (one class per DSP module)
-    HPFProcessor hpf;
-    GateProcessor gate;
-    EQProcessor eq;
-    CompressorProcessor comp;
-    DeEsserProcessor deesser;
-    OutputLimiter limiter;
+    koe::ParameterRefs params; // must be declared after apvts
 
-    double currentSampleRate = 44100.0;
+    koe::InputStage input;
+    koe::HighPass highPass;
+    koe::Denoiser denoiser;
+    koe::Gate gate;
+    koe::Equalizer equalizer;
+    koe::Compressor compressor;
+    koe::ToneShaper tone;
+    koe::DeEsser deesser;
+    koe::Limiter limiter;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MyFirstGainAudioProcessor)
+    std::vector<float> mono;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KoeAudioProcessor)
 };

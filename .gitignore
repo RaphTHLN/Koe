@@ -1,5 +1,7 @@
 # Build
 /build/
+/build*/
+/out/
 /CMakeFiles/
 /CMakeCache.txt
 /cmake_install.cmake
@@ -27,8 +29,10 @@
 # Logs
 *.log
 
-# Plugins
+# Plugins and packaged builds
 *.vst3
+*.tar.gz
+*.zip
 
 # Node / npm lock (if ever present)
 node_modules/
