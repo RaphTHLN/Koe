@@ -24,8 +24,8 @@ set_target_properties(rnnoise PROPERTIES
     POSITION_INDEPENDENT_CODE ON)
 
 if(MSVC)
-    # MSVC never defines __SSE2__: without these, vec.h falls back to a code path
-    # that needs a header missing from the release (os_support.h).
+    # MSVC never defines __SSE2__: without these, vec.h falls back to the slow
+    # generic code path (os_support.h there is a local stand-in, see src/).
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|X86|x86|i[3-6]86")
         target_compile_definitions(rnnoise PRIVATE OPUS_X86_MAY_HAVE_SSE OPUS_X86_MAY_HAVE_SSE2)
     endif()
