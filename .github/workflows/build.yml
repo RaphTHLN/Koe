@@ -7,6 +7,11 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# One release at a time, in push order.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     strategy:
@@ -21,6 +26,10 @@ jobs:
             name: Linux
 
     runs-on: ${{ matrix.os }}
+
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Checkout repo
@@ -37,7 +46,7 @@ jobs:
             libfreetype-dev libfontconfig1-dev \
             libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev \
             libglu1-mesa-dev mesa-common-dev libegl-dev \
-            xvfb unzip
+            xvfb unzip zip
 
       - name: Configure CMake
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -53,10 +62,50 @@ jobs:
           xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process \
             --validate build/Koe_artefacts/Release/VST3/Koe.vst3
 
+      - name: Package VST3
+        run: |
+          mkdir -p dist
+          cd build/Koe_artefacts/Release/VST3
+          case "${{ runner.os }}" in
+            macOS)   ditto -c -k --sequesterRsrc --keepParent Koe.vst3 "$GITHUB_WORKSPACE/dist/Koe-${{ matrix.name }}-VST3.zip" ;;
+            Windows) 7z a -tzip "$GITHUB_WORKSPACE/dist/Koe-${{ matrix.name }}-VST3.zip" Koe.vst3 ;;
+            *)       zip -qry "$GITHUB_WORKSPACE/dist/Koe-${{ matrix.name }}-VST3.zip" Koe.vst3 ;;
+          esac
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: Koe-${{ matrix.name }}
-          path: |
-            build/**/VST3/*.vst3
-            build/**/*.vst3
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    # Every push to main that builds on all three platforms becomes a release.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Version from CMakeLists.txt: project(Koe VERSION x.y.z ...)
+          version=$(sed -nE 's/^project\(Koe VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          tag="v${version}-build.${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" dist/*.zip \
+            --target "$GITHUB_SHA" \
+            --title "Koe ${version} (build ${GITHUB_RUN_NUMBER})" \
+            --generate-notes \
+            --latest

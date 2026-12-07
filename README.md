@@ -2,7 +2,7 @@
 
 # Koe
 
-Channel strip vocal en VST3, pensé pour un micro sur Discord (via Elgato Wave Link sous Windows).
+Channel strip vocal en VST3 par **Kotoba Audio**, pensé pour un micro sur Discord (via Elgato Wave Link sous Windows).
 
 ![Interface de Koe](docs/screenshot.png)
 
@@ -24,8 +24,8 @@ Toute la chaîne travaille en mono :
 ## Compiler
 
 ### Windows (pour Wave Link)
-Chaque push sur `main` lance le workflow GitHub Actions *Build VST3*. Il produit les artefacts **Koe-Windows**, **Koe-macOS** et **Koe-Linux**. Pour installer la version Windows :
-1. Télécharger l'artefact et le dézipper.
+Chaque push sur `main` lance le workflow GitHub Actions *Build VST3*. Il compile le plugin pour Windows, macOS et Linux, puis publie une nouvelle [release](https://github.com/kotoba-audio/Koe/releases) (`v<version>-build.<n>`, la version vient de `CMakeLists.txt`) avec `Koe-Windows-VST3.zip`, `Koe-macOS-VST3.zip` et `Koe-Linux-VST3.zip`. Pour installer la version Windows :
+1. Télécharger `Koe-Windows-VST3.zip` depuis la dernière release et le dézipper.
 2. Copier le dossier `Koe.vst3` dans `C:\Program Files\Common Files\VST3`.
 3. Dans Wave Link, ajouter Koe sur la piste micro.
 

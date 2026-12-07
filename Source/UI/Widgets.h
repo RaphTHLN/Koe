@@ -215,12 +215,12 @@ public:
     void resized() override;
     void mouseUp (const juce::MouseEvent& e) override;
 
-    static constexpr const char* repositoryUrl = "https://github.com/RaphTHLN/Koe";
+    static constexpr const char* repositoryUrl = "https://github.com/kotoba-audio/Koe";
 
 private:
     juce::Rectangle<float> cardBounds() const;
 
-    PillButton repoButton { "github.com/RaphTHLN/Koe" };
+    PillButton repoButton { "github.com/kotoba-audio/Koe" };
     PillButton closeButton { "Fermer" };
     juce::SharedResourcePointer<Fonts> fonts;
 };

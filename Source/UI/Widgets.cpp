@@ -574,7 +574,7 @@ void CreditsPanel::paint (juce::Graphics& g)
 
     const float w = card.getWidth();
     drawText (g, "Koe", { card.getX(), card.getY() + 84.0f, w, 30.0f }, fonts->display (24.0f), colours::text, juce::Justification::centred);
-    drawText (g, "Channel strip vocal", { card.getX(), card.getY() + 114.0f, w, 16.0f }, fonts->regular (12.0f),
+    drawText (g, u8 ("Channel strip vocal \xc2\xb7 Kotoba Audio"), { card.getX(), card.getY() + 114.0f, w, 16.0f }, fonts->regular (12.0f),
               colours::textDim, juce::Justification::centred);
 
     const auto line = [&] (const juce::String& text, float y)

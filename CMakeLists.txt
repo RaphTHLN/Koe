@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Koe VERSION 0.1.0 LANGUAGES C CXX)
+project(Koe VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,9 +33,9 @@ add_subdirectory(ThirdParty/rnnoise)
 
 # --- Plugin -----------------------------------------------------------------
 juce_add_plugin(Koe
-    COMPANY_NAME "Aelth"
-    BUNDLE_ID "com.aelth.koe"
-    PLUGIN_MANUFACTURER_CODE Aelt
+    COMPANY_NAME "Kotoba Audio"
+    BUNDLE_ID "com.kotobaaudio.koe"
+    PLUGIN_MANUFACTURER_CODE Ktba
     PLUGIN_CODE Koe1
     FORMATS VST3 Standalone
     PRODUCT_NAME "Koe"
