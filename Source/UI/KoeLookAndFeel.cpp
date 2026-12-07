@@ -78,9 +78,77 @@ juce::String q (double value) { return "Q " + number (value, 1); }
 } // namespace fmt
 
 //==============================================================================
+namespace neo
+{
+juce::Path rounded (juce::Rectangle<float> area, float radius)
+{
+    juce::Path p;
+    p.addRoundedRectangle (area, radius);
+    return p;
+}
+
+static int blurFor (float depth) { return std::max (2, juce::roundToInt (depth * 2.2f)); }
+
+void raisedShadows (juce::Graphics& g, const juce::Path& shape, float depth)
+{
+    const int blur = blurFor (depth);
+    const int d = std::max (1, juce::roundToInt (depth));
+    juce::DropShadow (colours::shadowDark, blur, { d, d }).drawForPath (g, shape);
+    juce::DropShadow (colours::shadowLight, blur, { -d, -d }).drawForPath (g, shape);
+}
+
+void raisedFill (juce::Graphics& g, const juce::Path& shape, juce::Colour base)
+{
+    const auto b = shape.getBounds();
+    g.setGradientFill (juce::ColourGradient (base.interpolatedWith (juce::Colours::white, 0.035f), b.getTopLeft(),
+                                             base.interpolatedWith (juce::Colours::black, 0.10f), b.getBottomRight(), false));
+    g.fillPath (shape);
+
+    // Rim: lit on the top-left edge, fading out towards the bottom-right.
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.07f), b.getTopLeft(),
+                                             juce::Colours::white.withAlpha (0.0f), b.getCentre(), false));
+    g.strokePath (shape, juce::PathStrokeType (1.0f));
+}
+
+void inset (juce::Graphics& g, const juce::Path& shape, float depth, juce::Colour fill)
+{
+    g.setColour (fill);
+    g.fillPath (shape);
+
+    juce::Graphics::ScopedSaveState save (g);
+    g.reduceClipRegion (shape);
+
+    // The shape as a hole in a larger frame: the frame's shadow falls inside the hole.
+    juce::Path frame;
+    frame.addRectangle (shape.getBounds().expanded (depth * 4.0f + 4.0f));
+    frame.addPath (shape);
+    frame.setUsingNonZeroWinding (false);
+
+    const int blur = blurFor (depth);
+    const int d = std::max (1, juce::roundToInt (depth));
+    juce::DropShadow (colours::shadowDark, blur, { d, d }).drawForPath (g, frame);
+    juce::DropShadow (colours::shadowLight.withMultipliedAlpha (1.4f), blur, { -d, -d }).drawForPath (g, frame);
+}
+
+void insetFast (juce::Graphics& g, juce::Rectangle<float> area, float radius, juce::Colour fill)
+{
+    const auto shape = rounded (area, radius);
+    g.setColour (fill);
+    g.fillPath (shape);
+
+    juce::Graphics::ScopedSaveState save (g);
+    g.reduceClipRegion (shape);
+    g.setColour (colours::shadowDark.withMultipliedAlpha (0.8f));
+    g.strokePath (rounded (area.translated (1.0f, 1.5f).expanded (1.0f), radius + 1.0f), juce::PathStrokeType (2.0f));
+    g.setColour (colours::shadowLight.withMultipliedAlpha (1.5f));
+    g.strokePath (rounded (area.translated (-1.0f, -1.0f).expanded (0.5f), radius), juce::PathStrokeType (1.0f));
+}
+} // namespace neo
+
+//==============================================================================
 KoeLookAndFeel::KoeLookAndFeel()
 {
-    setColour (juce::ResizableWindow::backgroundColourId, colours::background);
+    setColour (juce::ResizableWindow::backgroundColourId, colours::surface);
     setColour (juce::TooltipWindow::backgroundColourId, colours::card);
     setColour (juce::TooltipWindow::textColourId, colours::text);
     setColour (juce::TooltipWindow::outlineColourId, colours::cardBorder);

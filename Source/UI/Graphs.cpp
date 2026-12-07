@@ -22,10 +22,8 @@ double magnitudeDb (const BiquadCoeffs& k, double freq)
 /** Rounded well, then clips further drawing to it. */
 void fillWell (juce::Graphics& g, juce::Rectangle<float> b, float radius)
 {
-    juce::Path shape;
-    shape.addRoundedRectangle (b, radius);
-    g.setColour (colours::well);
-    g.fillPath (shape);
+    const auto shape = neo::rounded (b, radius);
+    neo::inset (g, shape, 3.0f);
     g.reduceClipRegion (shape);
 }
 } // namespace

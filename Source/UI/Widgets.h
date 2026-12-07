@@ -187,3 +187,41 @@ private:
     juce::SharedResourcePointer<Fonts> fonts;
 };
 } // namespace koe::ui
+
+namespace koe::ui
+{
+//==============================================================================
+/** Raised pill button with a text label (header). */
+class PillButton : public juce::Button
+{
+public:
+    explicit PillButton (const juce::String& buttonText);
+    int getIdealWidth() const;
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override;
+
+private:
+    juce::SharedResourcePointer<Fonts> fonts;
+};
+
+//==============================================================================
+/** Credits overlay: covers its parent, dims it, and shows a small card with the
+    project's link. A click outside the card or on "Fermer" hides it. */
+class CreditsPanel : public juce::Component
+{
+public:
+    CreditsPanel();
+
+    void paint (juce::Graphics& g) override;
+    void resized() override;
+    void mouseUp (const juce::MouseEvent& e) override;
+
+    static constexpr const char* repositoryUrl = "https://github.com/RaphTHLN/Koe";
+
+private:
+    juce::Rectangle<float> cardBounds() const;
+
+    PillButton repoButton { "github.com/RaphTHLN/Koe" };
+    PillButton closeButton { "Fermer" };
+    juce::SharedResourcePointer<Fonts> fonts;
+};
+} // namespace koe::ui

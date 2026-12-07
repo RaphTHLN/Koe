@@ -23,7 +23,35 @@ inline const juce::Colour textDim { 0xff9aa0aa };
 inline const juce::Colour textFaint { 0xff868c97 };
 inline const juce::Colour accent { 0xfff0a04b };
 inline const juce::Colour meter { 0xff6fd3a8 };
+
+// Neumorphism: the page and the cards share one surface; depth comes from a
+// dark shadow (bottom-right) and a light one (top-left).
+inline const juce::Colour surface = card;
+inline const juce::Colour shadowDark { 0x9a000000 };
+inline const juce::Colour shadowLight { 0x17ffffff };
 } // namespace colours
+
+//==============================================================================
+/** Soft-UI drawing helpers. Light comes from the top-left. */
+namespace neo
+{
+juce::Path rounded (juce::Rectangle<float> area, float radius);
+
+/** Outer shadows of a raised shape (draw before its fill; needs room around the shape). */
+void raisedShadows (juce::Graphics& g, const juce::Path& shape, float depth);
+/** Fill of a raised shape: base colour with a soft top-left to bottom-right gradient and a rim. */
+void raisedFill (juce::Graphics& g, const juce::Path& shape, juce::Colour base);
+inline void raised (juce::Graphics& g, const juce::Path& shape, float depth, juce::Colour base = colours::surface)
+{
+    raisedShadows (g, shape, depth);
+    raisedFill (g, shape, base);
+}
+
+/** Recessed shape: fill, then blurred inner shadows. */
+void inset (juce::Graphics& g, const juce::Path& shape, float depth, juce::Colour fill = colours::well);
+/** Cheap recessed rounded rectangle (no blur), for parts redrawn at meter rate. */
+void insetFast (juce::Graphics& g, juce::Rectangle<float> area, float radius, juce::Colour fill = colours::well);
+} // namespace neo
 
 //==============================================================================
 /** The embedded fonts (Inter, Space Grotesk, Noto Sans JP; SIL OFL 1.1).

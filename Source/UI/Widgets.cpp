@@ -83,10 +83,12 @@ void Knob::paint (juce::Graphics& g)
     const juce::PathStrokeType arcStroke (spec.stroke * scale, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
     const float amount = (float) juce::jlimit (0.0, 1.0, valueToProportionOfLength (getValue()));
 
-    // Track
+    // Track: a groove cut into the surface (dark, lit on its lower edge)
     juce::Path track;
     track.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, arcStart, arcStart + arcSweep, true);
-    g.setColour (colours::track);
+    g.setColour (colours::shadowLight.withMultipliedAlpha (1.6f));
+    g.strokePath (track, arcStroke, juce::AffineTransform::translation (0.0f, 1.0f));
+    g.setColour (colours::well);
     g.strokePath (track, arcStroke);
 
     // Value arc (from the centre for bipolar parameters)
@@ -106,13 +108,18 @@ void Knob::paint (juce::Graphics& g)
         g.fillEllipse (juce::Rectangle<float> (dot, dot).withCentre (centre.getPointOnCircumference (radius, arcStart + from * arcSweep)));
     }
 
-    // Body
+    // Body: a raised dome
     const float bodyDiameter = 62.0f * scale;
     const auto body = juce::Rectangle<float> (bodyDiameter, bodyDiameter).withCentre (centre);
-    g.setColour (colours::knobBody);
-    g.fillEllipse (body);
-    g.setColour (isMouseOverOrDragging() ? colours::knobEdgeHover : colours::knobEdge);
-    g.drawEllipse (body, std::max (1.0f, 1.5f * scale));
+    juce::Path dome;
+    dome.addEllipse (body);
+    neo::raised (g, dome, 1.0f + 5.0f * scale, colours::knobBody);
+
+    if (isMouseOverOrDragging())
+    {
+        g.setColour (colours::knobEdgeHover);
+        g.drawEllipse (body, std::max (1.0f, 1.5f * scale));
+    }
 
     // Pointer
     const float angle = arcStart + amount * arcSweep;
@@ -152,15 +159,20 @@ void PowerToggle::paintButton (juce::Graphics& g, bool highlighted, bool)
     const auto b = getLocalBounds().toFloat().withSizeKeepingCentre ((float) width, (float) height);
     const bool on = getToggleState();
 
-    auto pill = on ? colours::accent : colours::track;
+    auto pill = on ? colours::accent : colours::well;
     if (highlighted)
         pill = pill.brighter (0.08f);
 
-    fillRounded (g, b, b.getHeight() * 0.5f, pill);
+    neo::inset (g, neo::rounded (b, b.getHeight() * 0.5f), 1.5f, pill);
 
     const float knobX = on ? b.getRight() - 12.0f : b.getX() + 12.0f;
-    g.setColour (on ? colours::background : colours::textDim);
-    g.fillEllipse (juce::Rectangle<float> (18.0f, 18.0f).withCentre ({ knobX, b.getCentreY() }));
+    const auto thumb = juce::Rectangle<float> (18.0f, 18.0f).withCentre ({ knobX, b.getCentreY() });
+    juce::Path thumbShape;
+    thumbShape.addEllipse (thumb);
+    neo::raised (g, thumbShape, 1.5f, on ? colours::knobBody : colours::knobBody.darker (0.15f));
+
+    g.setColour (on ? colours::accent : colours::textFaint);
+    g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f).withCentre (thumb.getCentre()));
 }
 
 //==============================================================================
@@ -179,9 +191,6 @@ public:
         const auto b = getLocalBounds().toFloat();
         const bool selected = getToggleState();
         const bool accentStyle = owner.style == Style::accent;
-
-        if (selected)
-            fillRounded (g, b, 7.0f, accentStyle ? colours::accent : colours::raised);
 
         const auto textColour = selected ? (accentStyle ? colours::background : colours::text)
                                          : (highlighted ? colours::text : colours::textDim);
@@ -223,14 +232,18 @@ void SegmentedControl::select (int index)
 {
     for (int i = 0; i < segments.size(); ++i)
         segments[i]->setToggleState (i == index, juce::dontSendNotification);
+    repaint();
 }
 
 void SegmentedControl::paint (juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
-    fillRounded (g, b, 10.0f, colours::well);
-    g.setColour (colours::cardBorder);
-    g.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
+    neo::inset (g, neo::rounded (b, 10.0f), 2.5f);
+
+    for (auto* segment : segments)
+        if (segment->getToggleState())
+            neo::raised (g, neo::rounded (segment->getBounds().toFloat(), 7.0f), 2.0f,
+                         style == Style::accent ? colours::accent : colours::raised);
 }
 
 void SegmentedControl::resized()
@@ -282,7 +295,7 @@ void ValueBox::setActive (bool shouldBeActive)
 void ValueBox::paint (juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
-    fillRounded (g, b, 8.0f, colours::well);
+    neo::inset (g, neo::rounded (b, 8.0f), 2.0f);
 
     if (isMouseOverOrDragging())
     {
@@ -358,13 +371,10 @@ void VerticalMeter::paint (juce::Graphics& g)
     const float columnWidth = (float) getWidth() - x;
     const juce::Rectangle<float> bar (x + (columnWidth - barWidth) * 0.5f, 0.0f, barWidth, barHeight);
 
-    juce::Path clip;
-    clip.addRoundedRectangle (bar, 3.0f);
+    neo::insetFast (g, bar, barWidth * 0.5f);
     {
         juce::Graphics::ScopedSaveState save (g);
-        g.reduceClipRegion (clip);
-        g.setColour (colours::well);
-        g.fillRect (bar);
+        g.reduceClipRegion (neo::rounded (bar, barWidth * 0.5f));
 
         const float p = proportion (value) * barHeight;
         g.setColour (fill);
@@ -432,7 +442,7 @@ void HorizontalBar::paint (juce::Graphics& g)
     drawText (g, text, { 0.0f, 0.0f, w, 14.0f }, fonts->semiBold (11.0f), colours::text, juce::Justification::centredRight);
 
     const juce::Rectangle<float> track (0.0f, 22.0f, w, 8.0f);
-    fillRounded (g, track, 4.0f, colours::well);
+    neo::insetFast (g, track, 4.0f);
 
     if (amount > 0.0f)
         fillRounded (g, track.withWidth (std::max (8.0f, w * amount)), 4.0f, fill);
@@ -455,9 +465,7 @@ int StatusChip::getIdealWidth() const
 void StatusChip::paint (juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
-    fillRounded (g, b.reduced (0.5f), b.getHeight() * 0.5f, colours::card);
-    g.setColour (colours::cardBorder);
-    g.drawRoundedRectangle (b.reduced (0.5f), b.getHeight() * 0.5f, 1.0f);
+    neo::inset (g, neo::rounded (b, b.getHeight() * 0.5f), 2.0f, colours::surface.darker (0.12f));
 
     float x = 14.0f;
     if (dot.has_value())
@@ -489,5 +497,92 @@ void GateIndicator::paint (juce::Graphics& g)
     g.setColour (colour);
     g.fillEllipse (0.0f, cy - 3.0f, 6.0f, 6.0f);
     drawText (g, text, { 11.0f, 0.0f, (float) getWidth() - 11.0f, (float) getHeight() }, fonts->regular (11.0f), colour);
+}
+} // namespace koe::ui
+
+namespace koe::ui
+{
+//==============================================================================
+PillButton::PillButton (const juce::String& buttonText)
+    : juce::Button (buttonText)
+{
+    setTitle (buttonText);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+int PillButton::getIdealWidth() const
+{
+    return 32 + (int) std::ceil (textWidth (fonts->semiBold (12.0f), getButtonText()));
+}
+
+void PillButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    // Drawn 4 px inside the bounds so the raised shadow has room.
+    const auto b = getLocalBounds().toFloat().reduced (4.0f);
+    const auto shape = neo::rounded (b, b.getHeight() * 0.5f);
+
+    if (down)
+        neo::inset (g, shape, 1.5f, colours::surface);
+    else
+        neo::raised (g, shape, 2.5f);
+
+    drawText (g, getButtonText(), b, fonts->semiBold (12.0f),
+              highlighted || down ? colours::accent : colours::text, juce::Justification::centred);
+}
+
+//==============================================================================
+CreditsPanel::CreditsPanel()
+{
+    setTitle (u8 ("Cr\xc3\xa9" "dits"));
+    repoButton.onClick = [] { juce::URL (repositoryUrl).launchInDefaultBrowser(); };
+    closeButton.onClick = [this] { setVisible (false); };
+    addAndMakeVisible (repoButton);
+    addAndMakeVisible (closeButton);
+}
+
+juce::Rectangle<float> CreditsPanel::cardBounds() const
+{
+    return getLocalBounds().toFloat().withSizeKeepingCentre (380.0f, 316.0f);
+}
+
+void CreditsPanel::resized()
+{
+    const auto card = cardBounds().toNearestInt();
+    const int repoW = repoButton.getIdealWidth() + 8;
+    repoButton.setBounds (card.getCentreX() - repoW / 2, card.getY() + 196, repoW, 40);
+    const int closeW = closeButton.getIdealWidth() + 8;
+    closeButton.setBounds (card.getCentreX() - closeW / 2, card.getBottom() - 60, closeW, 40);
+}
+
+void CreditsPanel::mouseUp (const juce::MouseEvent& e)
+{
+    if (! cardBounds().contains (e.position))
+        setVisible (false);
+}
+
+void CreditsPanel::paint (juce::Graphics& g)
+{
+    g.fillAll (colours::background.withAlpha (0.72f));
+
+    const auto card = cardBounds();
+    neo::raised (g, neo::rounded (card, 18.0f), 8.0f);
+
+    // Logo + name
+    const auto logo = juce::Rectangle<float> (44.0f, 44.0f).withCentre ({ card.getCentreX(), card.getY() + 52.0f });
+    neo::raised (g, neo::rounded (logo, 12.0f), 3.0f, colours::accent);
+    drawText (g, u8 ("\xe5\xa3\xb0"), logo.translated (0.0f, -1.0f), fonts->kanji (24.0f), colours::background, juce::Justification::centred);
+
+    const float w = card.getWidth();
+    drawText (g, "Koe", { card.getX(), card.getY() + 84.0f, w, 30.0f }, fonts->display (24.0f), colours::text, juce::Justification::centred);
+    drawText (g, "Channel strip vocal", { card.getX(), card.getY() + 114.0f, w, 16.0f }, fonts->regular (12.0f),
+              colours::textDim, juce::Justification::centred);
+
+    const auto line = [&] (const juce::String& text, float y)
+    {
+        drawText (g, text, { card.getX() + 16.0f, card.getY() + y, w - 32.0f, 14.0f }, fonts->regular (11.0f),
+                  colours::textFaint, juce::Justification::centred);
+    };
+    line (u8 ("Biblioth\xc3\xa8ques : JUCE \xc2\xb7 RNNoise (Xiph.Org)"), 146.0f);
+    line ("Polices : Inter, Space Grotesk, Noto Sans JP (SIL OFL)", 164.0f);
 }
 } // namespace koe::ui

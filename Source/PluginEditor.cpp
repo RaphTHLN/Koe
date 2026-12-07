@@ -52,7 +52,7 @@ public:
         setOpaque (true);
 
         for (auto* c : std::initializer_list<juce::Component*> {
-                 &rateChip, &latencyChip,
+                 &creditsButton, &rateChip, &latencyChip,
                  &source, &trim, &inputMeter,
                  &hpfOn, &hpfFreq, &hpfSlope, &hpfGraph,
                  &dnOn, &dnMix, &voice,
@@ -78,6 +78,9 @@ public:
         eqGraph.onBandsChanged = [this] { updateEqCaptions(); };
         updateEqCaptions();
 
+        creditsButton.onClick = [this] { credits.setVisible (true); credits.toFront (false); };
+        addChildComponent (credits);
+
         defineCards();
         refresh();
         startTimerHz (30);
@@ -87,15 +90,37 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (colours::background);
+        // The soft shadows are costly and this is repainted under every meter
+        // update: render the static background once per pixel scale and blit it.
+        const float pixelScale = g.getInternalContext().getPhysicalPixelScaleFactor();
+
+        if (! background.isValid() || std::abs (pixelScale - backgroundScale) > 0.001f)
+        {
+            backgroundScale = pixelScale;
+            background = juce::Image (juce::Image::RGB, juce::roundToInt ((float) getWidth() * pixelScale),
+                                      juce::roundToInt ((float) getHeight() * pixelScale), true);
+            juce::Graphics bg (background);
+            bg.addTransform (juce::AffineTransform::scale (pixelScale));
+            paintBackground (bg);
+        }
+
+        g.drawImageTransformed (background, juce::AffineTransform::scale (1.0f / backgroundScale));
+    }
+
+    void paintBackground (juce::Graphics& g) const
+    {
+        g.fillAll (colours::surface);
 
         // Header: logo, name, tagline
         const juce::Rectangle<float> logo (24.0f, 34.0f, 44.0f, 44.0f);
-        g.setColour (colours::accent);
-        g.fillRoundedRectangle (logo, 12.0f);
+        neo::raised (g, neo::rounded (logo, 12.0f), 4.0f, colours::accent);
         drawText (g, u8 ("声"), logo.translated (0.0f, -1.0f), fonts->kanji (24.0f), colours::background, juce::Justification::centred);
         drawText (g, "Koe", { 82.0f, 33.0f, 200.0f, 30.0f }, fonts->display (26.0f), colours::text);
         drawText (g, "Channel strip vocal", { 82.0f, 62.0f, 200.0f, 16.0f }, fonts->regular (12.0f), colours::textDim);
+
+        // All shadows first, so no card's shadow falls on a neighbour.
+        for (const auto& card : cards)
+            neo::raisedShadows (g, neo::rounded (card.bounds.toFloat(), 18.0f), 7.0f);
 
         for (const auto& card : cards)
             paintCard (g, card);
@@ -107,8 +132,11 @@ public:
 
     void resized() override
     {
+        background = {}; // the static labels below move with the layout
+
         // Header chips (right aligned)
         layoutChips();
+        credits.setBounds (getLocalBounds());
 
         // 01 Input
         {
@@ -292,10 +320,14 @@ private:
     void paintCard (juce::Graphics& g, const Card& card) const
     {
         const auto b = card.bounds.toFloat();
-        g.setColour (card.tinted ? colours::card.interpolatedWith (colours::accent, 0.07f) : colours::card);
-        g.fillRoundedRectangle (b, 14.0f);
-        g.setColour (card.tinted ? colours::accent.withAlpha (0.45f) : colours::cardBorder);
-        g.drawRoundedRectangle (b.reduced (0.5f), 14.0f, 1.0f);
+        neo::raisedFill (g, neo::rounded (b, 18.0f),
+                         card.tinted ? colours::surface.interpolatedWith (colours::accent, 0.07f) : colours::surface);
+
+        if (card.tinted)
+        {
+            g.setColour (colours::accent.withAlpha (0.25f));
+            g.drawRoundedRectangle (b.reduced (0.5f), 18.0f, 1.0f);
+        }
 
         const float headY = b.getY() + 16.0f;
         float x = b.getX() + 16.0f;
@@ -322,10 +354,20 @@ private:
     void layoutChips()
     {
         const int y = 24 + (64 - 32) / 2;
-        const int latencyW = latencyChip.getIdealWidth();
+        const int creditsW = creditsButton.getIdealWidth() + 8;
+        creditsButton.setBounds (1160 - creditsW, y - 4, creditsW, 40); // 4 px of shadow room around the pill
+
+        int right = creditsButton.getX() + 4 - 8; // pill edge, then the usual 8 px gap
+
+        if (latencyChip.isVisible())
+        {
+            const int latencyW = latencyChip.getIdealWidth();
+            latencyChip.setBounds (right - latencyW, y, latencyW, 32);
+            right = latencyChip.getX() - 8;
+        }
+
         const int rateW = rateChip.getIdealWidth();
-        latencyChip.setBounds (1156 - latencyW, y, latencyW, 32);
-        rateChip.setBounds (latencyChip.getX() - 8 - rateW, y, rateW, 32);
+        rateChip.setBounds (right - rateW, y, rateW, 32);
     }
 
     void updateEqCaptions()
@@ -444,9 +486,13 @@ private:
     juce::SharedResourcePointer<Fonts> fonts;
     std::array<Card, 9> cards;
     juce::Rectangle<float> slopeLabel;
+    juce::Image background;
+    float backgroundScale = 0.0f;
 
     // Header
     StatusChip rateChip, latencyChip;
+    PillButton creditsButton { u8 ("Crédits") };
+    CreditsPanel credits;
 
     // 01 Input
     SegmentedControl source { state, id::inSource, { "L", "R", "L+R" }, false, SegmentedControl::Style::accent };
@@ -544,7 +590,7 @@ KoeAudioProcessorEditor::~KoeAudioProcessorEditor()
 
 void KoeAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (colours::background);
+    g.fillAll (colours::surface);
 }
 
 void KoeAudioProcessorEditor::resized()
