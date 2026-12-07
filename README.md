@@ -1,3 +1,5 @@
+![Koe, channel strip vocal](docs/banner.png)
+
 # Koe
 
 Channel strip vocal en VST3, pensé pour un micro sur Discord (via Elgato Wave Link sous Windows).
