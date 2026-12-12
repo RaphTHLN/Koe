@@ -14,11 +14,14 @@ Toute la chaîne travaille en mono :
 - Le denoiser exige **48 kHz**. À une autre fréquence, il reste en bypass.
 
 ## Interface
+L'interface suit le design system [Kotoba Audio](https://github.com/kotoba-audio/DesignSystem) : papier crème, encre noire, filets gris, angles droits, textes en anglais. Les mots sont en Unageo, les valeurs en JetBrains Mono. Chaque module est un cadre numéroté dans l'ordre du signal (01 INPUT … 09 OUTPUT) ; le vert signale ce qui est actif (interrupteurs, gate ouvert, voix détectée).
+
 - **Potards** : glisser pour régler, double-clic pour revenir à la valeur par défaut.
-- **Égaliseur** : glisser un point de la courbe pour régler sa fréquence et son gain. La molette règle le Q des médiums, et un double-clic remet le gain à 0 dB.
-- **Gate** : glisser verticalement les cases Attaque, Maintien et Relâche.
+- **Égaliseur** : glisser une poignée de la courbe (L, 1, 2, H) pour régler sa fréquence et son gain. La molette règle le Q des médiums, et un double-clic remet le gain à 0 dB.
+- **Gate** : glisser verticalement les cases Attack, Hold et Release.
 - **Vumètres** : niveaux d'entrée et de sortie, réduction de gain du compresseur, du de-esser et du limiteur, probabilité de voix détectée par RNNoise, état du gate.
-- Un module coupé apparaît grisé.
+- Un module coupé apparaît atténué.
+- L'en-tête indique la fréquence d'échantillonnage, l'état du débruiteur et la latence ; **Credits** ouvre les crédits.
 - La fenêtre est redimensionnable (proportions conservées) et se souvient de sa taille.
 
 ## Compiler
@@ -36,6 +39,8 @@ cmake --build build --config Release --target Koe_VST3
 ```
 JUCE vient du sous-module (`git submodule update --init`). S'il est absent, JUCE 9.0.1 est téléchargé automatiquement.
 
+L'interface utilise le module JUCE `kotoba_ui` du design system Kotoba Audio : le dépôt `DesignSystem` est pris à côté de celui-ci (`../DesignSystem`) s'il existe, sinon il est téléchargé (`-DKOTOBA_DESIGN_SYSTEM_DIR=…` pour un autre chemin).
+
 ### Linux
 Dépendances Fedora : `sudo dnf install cmake gcc-c++ alsa-lib-devel freetype-devel libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel`
 
@@ -47,4 +52,4 @@ L'application autonome (`build/Koe_artefacts/Standalone/Koe`) permet de tester a
 
 ## Licences
 - RNNoise (Jean-Marc Valin, Xiph.Org Foundation, Mozilla, Amazon et al.) est sous licence BSD 3-clause. Voir `ThirdParty/rnnoise/COPYING`.
-- Les polices intégrées (Inter, Space Grotesk, Noto Sans JP) sont sous licence SIL Open Font License 1.1. Voir `Resources/Fonts/`.
+- Les polices intégrées (Unageo, JetBrains Mono, Kotoba Kana dérivée de Noto Sans CJK JP) viennent du design system Kotoba Audio et sont sous licence SIL Open Font License 1.1. Voir `fonts/` dans le dépôt `DesignSystem`.

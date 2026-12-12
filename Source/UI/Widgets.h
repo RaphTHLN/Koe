@@ -1,215 +1,200 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include "KoeLookAndFeel.h"
+#include <kotoba_ui/kotoba_ui.h>
+#include "Format.h"
 
+/** Koe's controls, built on the Kotoba Audio design system (kotoba_ui).
+    Every colour comes from kotoba::paletteFor(), every font from kotoba::fontFor(). */
 namespace koe::ui
 {
 using APVTS = juce::AudioProcessorValueTreeState;
 using Formatter = std::function<juce::String (double)>;
 
 //==============================================================================
-/** Rotary knob: arc, value and label, all inside its bounds (the whole area is draggable).
-    Double-click resets to the parameter's default. */
-class Knob : public juce::Slider
+/** kotoba::Knob attached to a parameter, with Koe's value formatting and an
+    optional third line (e.g. "400 Hz · Q 1.0"). Double-click resets to the default. */
+class ParamKnob : public kotoba::Knob
 {
 public:
-    enum class Size { small, medium, large };
+    ParamKnob (APVTS& state, const char* paramId, const juce::String& name, Size size,
+               Formatter format, bool bipolar = false);
 
-    Knob (APVTS& state, const char* paramId, const juce::String& label, Size size,
-          Formatter format, bool bipolar = false);
-
-    /** Optional third line under the label (e.g. "350 Hz · Q 1,2"). */
     void setCaption (const juce::String& newCaption);
-    /** Inactive = its module is switched off: drawn dimmed. */
-    void setActive (bool shouldBeActive);
+    /** Knob + name + value (+ caption line). */
+    int getTotalHeight() const;
 
-    /** Minimum size for this knob; layouts may make it wider. */
-    static juce::Rectangle<int> preferredSize (Size size, bool withCaption);
-
-    juce::String getTextFromValue (double value) override { return format (value); }
     void paint (juce::Graphics& g) override;
 
-private:
-    struct Spec { float dial, stroke, pointer, valueSize, labelSize; };
-    static Spec specFor (Size size);
+    static constexpr int captionHeight = 16;
 
-    juce::String label, caption;
-    Size size;
-    Formatter format;
-    bool bipolar;
-    bool active = true;
-    juce::SharedResourcePointer<Fonts> fonts;
+private:
+    juce::String caption;
     std::unique_ptr<APVTS::SliderAttachment> attachment;
 };
 
 //==============================================================================
-/** On/off pill switch. */
-class PowerToggle : public juce::ToggleButton
+/** Square on/off switch of a module (green when on), drawn by kotoba::LookAndFeel. */
+class PowerSwitch : public juce::ToggleButton
 {
 public:
-    PowerToggle (APVTS& state, const char* paramId, const juce::String& accessibleName);
-    void paintButton (juce::Graphics& g, bool highlighted, bool down) override;
+    PowerSwitch (APVTS& state, const char* paramId, const juce::String& accessibleName,
+                 const juce::String& label = {});
 
-    static constexpr int width = 44, height = 24;
+    /** Width of the switch alone, or of switch + label. */
+    int getIdealWidth() const;
+    static constexpr int height = 22;
 
 private:
     std::unique_ptr<APVTS::ButtonAttachment> attachment;
 };
 
 //==============================================================================
-/** Segmented control bound to a choice parameter. */
-class SegmentedControl : public juce::Component
+/** kotoba::Segmented bound to a choice parameter. */
+class ChoiceSelector : public kotoba::Segmented
 {
 public:
-    enum class Style { accent, neutral };
-
-    SegmentedControl (APVTS& state, const char* paramId, const juce::StringArray& labels,
-                      bool vertical, Style style);
-    ~SegmentedControl() override;
-
-    void paint (juce::Graphics& g) override;
-    void resized() override;
+    ChoiceSelector (APVTS& state, const char* paramId, const juce::StringArray& labels);
 
 private:
-    class Segment;
-    void select (int index);
-
-    bool vertical;
-    Style style;
-    juce::OwnedArray<Segment> segments;
     std::unique_ptr<juce::ParameterAttachment> attachment;
 };
 
 //==============================================================================
-/** Small value box (label above value), drag up/down to change. */
+/** Framed value field (label above, value in mono), drag up/down to change. */
 class ValueBox : public juce::Slider
 {
 public:
     ValueBox (APVTS& state, const char* paramId, const juce::String& label, Formatter format);
 
     juce::String getTextFromValue (double value) override { return format (value); }
-    void setActive (bool shouldBeActive);
     void paint (juce::Graphics& g) override;
+
+    static constexpr int height = 48;
 
 private:
     juce::String label;
     Formatter format;
-    bool active = true;
-    juce::SharedResourcePointer<Fonts> fonts;
     std::unique_ptr<APVTS::SliderAttachment> attachment;
 };
 
 //==============================================================================
-/** Vertical meter. Level mode fills from the bottom over -60..0 dB with a peak
-    tick; reduction mode fills from the top over 0..-range dB. Optional scale on
-    the left, caption and value text below the bar. */
-class VerticalMeter : public juce::Component
+/** kotoba::Meter (level, green / red segments) with an optional ceiling mark. */
+class LevelMeter : public kotoba::Meter
 {
 public:
-    enum class Mode { level, reduction };
+    LevelMeter();
+    void setCeiling (std::optional<float> db);
+    void paint (juce::Graphics& g) override;
 
-    VerticalMeter (Mode mode, float barWidth, float barHeight, juce::Colour fill);
+    static constexpr float minDb = -60.0f, maxDb = 0.0f;
 
-    void setScale (bool show) { showScale = show; }
-    void setCaption (const juce::String& text) { caption = text; }
-    void setReductionRange (float rangeDb) { reductionRange = rangeDb; }
-    void setCeiling (std::optional<float> db) { ceilingDb = db; }
+private:
+    std::optional<float> ceilingDb;
+};
 
-    /** Returns true if something visible changed (and repaints). */
-    bool setValues (float valueDb, float peakDb = -100.0f);
-
-    juce::Rectangle<int> preferredSize() const;
+/** Gain reduction meter: ink segments growing down from the top, 0 .. -range dB. */
+class ReductionMeter : public juce::Component
+{
+public:
+    explicit ReductionMeter (float rangeDb, int numSegments = 24);
+    void setReductionDb (float db);
     void paint (juce::Graphics& g) override;
 
 private:
-    float proportion (float db) const;
+    float range, reduction = 0.0f;
+    int segments;
+};
 
-    Mode mode;
-    float barWidth, barHeight;
-    juce::Colour fill;
-    bool showScale = false;
-    juce::String caption;
-    float reductionRange = 18.0f;
-    std::optional<float> ceilingDb;
-    float value = -100.0f, peak = -100.0f;
-    juce::String shownText;
-    juce::SharedResourcePointer<Fonts> fonts;
+/** dB legend next to a vertical meter (mono, muted). */
+class MeterScale : public juce::Component
+{
+public:
+    MeterScale (std::vector<float> marksDb, float minDb, float maxDb);
+    void paint (juce::Graphics& g) override;
+
+private:
+    std::vector<float> marks;
+    float minDb, maxDb;
+};
+
+/** Caption (uppercase) above a mono value, centred: under meters. */
+class Readout : public juce::Component
+{
+public:
+    explicit Readout (const juce::String& caption = {});
+    void setValue (const juce::String& text);
+    void paint (juce::Graphics& g) override;
+
+    static constexpr int height = 34;
+    static constexpr int valueOnlyHeight = 16;
+
+private:
+    juce::String caption, value;
 };
 
 //==============================================================================
-/** Label + value on one line, horizontal bar below. */
-class HorizontalBar : public juce::Component
+/** Label and value on one line, segmented horizontal bar below. */
+class BarMeter : public juce::Component
 {
 public:
-    HorizontalBar (const juce::String& label, juce::Colour fill);
+    enum class Tone { success, value };
 
-    /** proportion 0..1; returns true if something visible changed (and repaints). */
-    bool setValue (float proportion, const juce::String& text);
+    BarMeter (const juce::String& label, Tone tone);
+    void setValue (float proportion, const juce::String& text);
     void paint (juce::Graphics& g) override;
 
-    static constexpr int height = 30;
+    static constexpr int height = 34;
 
 private:
     juce::String label, text;
-    juce::Colour fill;
+    Tone tone;
     float amount = 0.0f;
-    juce::SharedResourcePointer<Fonts> fonts;
 };
 
 //==============================================================================
-/** Rounded status pill: optional coloured dot + text. */
-class StatusChip : public juce::Component
+/** One line of status text: words in Unageo (uppercase), numbers in JetBrains Mono,
+    optional square marks (green = active). Groups are separated by hairlines. */
+class InfoLine : public juce::Component
 {
 public:
-    void setContent (const juce::String& text, std::optional<juce::Colour> dot, juce::Colour textColour);
+    enum class Kind { word, mono };
+    enum class Tone { text, muted };
+    enum class Mark { none, success, muted, hollow };
+
+    struct Run
+    {
+        juce::String text;
+        Kind kind = Kind::word;
+        Tone tone = Tone::text;
+        Mark mark = Mark::none;
+        bool newGroup = false; ///< hairline before this run
+    };
+
+    explicit InfoLine (bool large = false);
+
+    void setRuns (std::vector<Run> newRuns);
+    void setJustification (juce::Justification j) { justification = j; repaint(); }
     int getIdealWidth() const;
     void paint (juce::Graphics& g) override;
 
 private:
-    juce::String text;
-    std::optional<juce::Colour> dot;
-    juce::Colour textColour = colours::text;
-    juce::SharedResourcePointer<Fonts> fonts;
+    juce::Font fontFor (const Run& run) const;
+    int runWidth (const Run& run) const;
+
+    bool large;
+    std::vector<Run> runs;
+    juce::Justification justification = juce::Justification::centredLeft;
 };
 
 //==============================================================================
-/** "● Ouvert" / "● Fermé" next to the gate's title. */
-class GateIndicator : public juce::Component
-{
-public:
-    enum class State { open, closed, off };
-    void setState (State newState);
-    void paint (juce::Graphics& g) override;
-
-private:
-    State state = State::off;
-    juce::SharedResourcePointer<Fonts> fonts;
-};
-} // namespace koe::ui
-
-namespace koe::ui
-{
-//==============================================================================
-/** Raised pill button with a text label (header). */
-class PillButton : public juce::Button
-{
-public:
-    explicit PillButton (const juce::String& buttonText);
-    int getIdealWidth() const;
-    void paintButton (juce::Graphics& g, bool highlighted, bool down) override;
-
-private:
-    juce::SharedResourcePointer<Fonts> fonts;
-};
-
-//==============================================================================
-/** Credits overlay: covers its parent, dims it, and shows a small card with the
-    project's link. A click outside the card or on "Fermer" hides it. */
+/** Credits overlay: covers its parent with the scrim and shows a framed card with
+    the project's link. A click outside the card or on "Close" hides it. */
 class CreditsPanel : public juce::Component
 {
 public:
-    CreditsPanel();
+    explicit CreditsPanel (const juce::String& version);
+    ~CreditsPanel() override;
 
     void paint (juce::Graphics& g) override;
     void resized() override;
@@ -218,10 +203,12 @@ public:
     static constexpr const char* repositoryUrl = "https://github.com/kotoba-audio/Koe";
 
 private:
-    juce::Rectangle<float> cardBounds() const;
+    class Body;
+    juce::Rectangle<int> cardBounds() const;
 
-    PillButton repoButton { "github.com/kotoba-audio/Koe" };
-    PillButton closeButton { "Fermer" };
-    juce::SharedResourcePointer<Fonts> fonts;
+    kotoba::Panel card { "Credits" };
+    std::unique_ptr<Body> body;
+    juce::TextButton repoButton { "View on GitHub" };
+    juce::TextButton closeButton { "Close" };
 };
 } // namespace koe::ui

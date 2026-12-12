@@ -19,12 +19,22 @@ double magnitudeDb (const BiquadCoeffs& k, double freq)
     return 10.0 * std::log10 ((nr * nr + ni * ni) / (dr * dr + di * di));
 }
 
-/** Rounded well, then clips further drawing to it. */
-void fillWell (juce::Graphics& g, juce::Rectangle<float> b, float radius)
+/** Display background and frame; clips further drawing to the inside. Returns the inside. */
+juce::Rectangle<float> fillDisplay (juce::Graphics& g, const juce::Component& c, const kotoba::Palette& p)
 {
-    const auto shape = neo::rounded (b, radius);
-    neo::inset (g, shape, 3.0f);
-    g.reduceClipRegion (shape);
+    const auto inner = kotoba::display::paintBackground (g, c.getLocalBounds().toFloat(), p);
+    g.reduceClipRegion (inner.toNearestInt());
+    return inner;
+}
+
+/** Proportion (0..1, top to bottom) of a y position inside an area, for kotoba::display::GridLine. */
+float proportionY (juce::Rectangle<float> area, float y) { return (y - area.getY()) / area.getHeight(); }
+
+juce::String signedLabel (int db)
+{
+    if (db > 0)
+        return "+" + juce::String (db);
+    return fmt::number (db, 0);
 }
 } // namespace
 
@@ -63,19 +73,31 @@ HighPassGraph::HighPassGraph (APVTS& state)
 
 void HighPassGraph::paint (juce::Graphics& g)
 {
-    const auto b = getLocalBounds().toFloat();
-    fillWell (g, b, 8.0f);
+    const auto& p = kotoba::paletteFor (*this);
+    const auto area = fillDisplay (g, *this, p);
 
-    const float w = b.getWidth(), h = b.getHeight();
-    const auto x = [w] (double f) { return (float) (std::log10 (f / 20.0) / 3.0 * w); };
-    const auto y = [h] (double db) { return (float) (6.0 + std::min (36.0, -db) / 36.0 * (h - 12.0)); };
+    const float w = area.getWidth(), h = area.getHeight();
+    const auto x = [&] (double f) { return area.getX() + kotoba::display::frequencyToProportion ((float) f) * w; };
+    const auto y = [&] (double db) { return area.getY() + (float) (12.0 + std::min (36.0, -db) / 36.0 * (h - 16.0)); };
+
+    // Narrow display: legends on 100 and 1k only (10k would be cut at the right edge).
+    auto freqLines = kotoba::display::frequencyGrid();
+    for (auto& line : freqLines)
+        if (line.label == "10k")
+            line.label = {};
+
+    std::vector<kotoba::display::GridLine> dbLines;
+    for (int db : { 0, -12, -24 })
+        dbLines.push_back ({ proportionY (area, y (db)), {}, db == 0 });
+    kotoba::display::paintGrid (g, area, freqLines, dbLines, p, kotoba::fontFor (*this, kotoba::type::valueSm));
 
     const double fc = watcher.value (freq);
     const int order = watcher.value (slope) > 0.5f ? 8 : 4; // |H|^2 = x^n / (1 + x^n)
     const bool enabled = watcher.value (on) > 0.5f;
 
-    g.setColour (colours::track);
-    g.drawDashedLine ({ x (fc), 0.0f, x (fc), h }, dashes, 2, 1.0f);
+    // Cutoff
+    g.setColour (p.line);
+    g.drawDashedLine ({ x (fc), area.getY(), x (fc), area.getBottom() }, dashes, 2, 1.0f);
 
     juce::Path curve;
     for (int i = 0; i <= 120; ++i)
@@ -83,20 +105,11 @@ void HighPassGraph::paint (juce::Graphics& g)
         const double f = 20.0 * std::pow (10.0, 3.0 * i / 120.0);
         const double xn = std::pow (f / fc, order);
         const double db = enabled ? 10.0 * std::log10 (xn / (1.0 + xn)) : 0.0;
-        const juce::Point<float> p (x (f), y (db));
-        i == 0 ? curve.startNewSubPath (p) : curve.lineTo (p);
+        const juce::Point<float> pt (x (f), y (db));
+        i == 0 ? curve.startNewSubPath (pt) : curve.lineTo (pt);
     }
 
-    auto area = curve;
-    area.lineTo (w, h);
-    area.lineTo (0.0f, h);
-    area.closeSubPath();
-
-    const auto colour = enabled ? colours::accent : colours::inactive;
-    g.setColour (colour.withAlpha (0.14f));
-    g.fillPath (area);
-    g.setColour (colour);
-    g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
+    kotoba::display::paintCurve (g, curve, p, area.getBottom(), ! enabled);
 }
 
 //==============================================================================
@@ -113,7 +126,7 @@ EqGraph::EqGraph (APVTS& state)
     bands[1] = { (int) FilterType::peak, watcher.watch (id::eqMid1Freq), watcher.watch (id::eqMid1Gain), watcher.watch (id::eqMid1Q) };
     bands[2] = { (int) FilterType::peak, watcher.watch (id::eqMid2Freq), watcher.watch (id::eqMid2Gain), watcher.watch (id::eqMid2Q) };
     bands[3] = { (int) FilterType::highShelf, watcher.watch (id::eqHighFreq), watcher.watch (id::eqHighGain), -1 };
-    setTitle (u8 ("Courbe de l'\xc3\xa9galiseur"));
+    setTitle ("Equalizer curve");
 }
 
 float EqGraph::xForFreq (float f) const { return std::log10 (f / 20.0f) / 3.0f * (float) getWidth(); }
@@ -146,7 +159,7 @@ float EqGraph::responseDb (float freq) const
 juce::Point<float> EqGraph::nodePosition (int band) const
 {
     const float f = watcher.value (bands[(size_t) band].freq);
-    const float y = juce::jlimit (5.0f, (float) getHeight() - 5.0f, yForDb (responseDb (f)));
+    const float y = juce::jlimit (9.0f, (float) getHeight() - 9.0f, yForDb (responseDb (f)));
     return { xForFreq (f), y };
 }
 
@@ -240,66 +253,34 @@ void EqGraph::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelD
 
 void EqGraph::paint (juce::Graphics& g)
 {
-    const auto b = getLocalBounds().toFloat();
-    fillWell (g, b, 10.0f);
-
-    const float w = b.getWidth(), h = b.getHeight();
+    const auto& p = kotoba::paletteFor (*this);
+    const auto area = fillDisplay (g, *this, p);
+    const auto labelFont = kotoba::fontFor (*this, kotoba::type::valueSm);
     const bool enabled = watcher.value (on) > 0.5f;
-    const auto colour = enabled ? colours::accent : colours::inactive;
 
-    // Grid
-    g.setColour (colours::grid);
-    const auto labelFont = juce::SharedResourcePointer<Fonts>()->regular (10.0f);
-    for (auto [f, text] : { std::pair { 100.0f, "100" }, std::pair { 1000.0f, "1k" }, std::pair { 10000.0f, "10k" } })
-    {
-        const float x = xForFreq (f);
-        g.setColour (colours::grid);
-        g.fillRect (x, 0.0f, 1.0f, h);
-        drawText (g, text, { x + 4.0f, h - 16.0f, 40.0f, 12.0f }, labelFont, colours::textFaint);
-    }
-
-    g.setColour (colours::grid);
-    g.drawDashedLine ({ 0.0f, yForDb (6.0f), w, yForDb (6.0f) }, dashes, 2, 1.0f);
-    g.drawDashedLine ({ 0.0f, yForDb (-6.0f), w, yForDb (-6.0f) }, dashes, 2, 1.0f);
-    g.setColour (colours::track);
-    g.fillRect (0.0f, yForDb (0.0f), w, 1.0f);
+    // Grid: decades, and +12 .. -12 dB every 6 dB
+    std::vector<kotoba::display::GridLine> dbLines;
+    for (int db : { 12, 6, 0, -6, -12 })
+        dbLines.push_back ({ proportionY (area, yForDb ((float) db)), std::abs (db) == 6 || db == 0 ? signedLabel (db) : juce::String(),
+                             db == 0 });
+    kotoba::display::paintGrid (g, area, kotoba::display::frequencyGrid(), dbLines, p, labelFont);
 
     // Response
     juce::Path curve;
+    const float w = (float) getWidth();
     const int steps = 160;
     for (int i = 0; i <= steps; ++i)
     {
         const float x = w * (float) i / (float) steps;
-        const juce::Point<float> p (x, yForDb (responseDb (freqForX (x))));
-        i == 0 ? curve.startNewSubPath (p) : curve.lineTo (p);
+        const juce::Point<float> pt (x, yForDb (responseDb (freqForX (x))));
+        i == 0 ? curve.startNewSubPath (pt) : curve.lineTo (pt);
     }
+    kotoba::display::paintCurve (g, curve, p, yForDb (0.0f), ! enabled);
 
-    auto area = curve;
-    area.lineTo (w, yForDb (0.0f));
-    area.lineTo (0.0f, yForDb (0.0f));
-    area.closeSubPath();
-
-    g.setColour (colour.withAlpha (0.14f));
-    g.fillPath (area);
-    g.setColour (colour);
-    g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
-
-    // Nodes
+    // Handles: L (low shelf), 1, 2 (mids), H (high shelf)
+    static constexpr const char* labels[] { "L", "1", "2", "H" };
     for (int i = 0; i < (int) bands.size(); ++i)
-    {
-        const auto p = nodePosition (i);
-
-        if (i == hovered || i == dragging)
-        {
-            g.setColour (colour.withAlpha (0.3f));
-            g.fillEllipse (juce::Rectangle<float> (20.0f, 20.0f).withCentre (p));
-        }
-
-        g.setColour (colour);
-        g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre (p));
-        g.setColour (colours::well);
-        g.drawEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre (p), 2.0f);
-    }
+        kotoba::display::paintHandle (g, nodePosition (i), p, i == hovered || i == dragging, labels[i], labelFont);
 }
 
 //==============================================================================
@@ -324,32 +305,41 @@ void CompressorGraph::setGainReduction (float db)
 
 void CompressorGraph::paint (juce::Graphics& g)
 {
-    const auto b = getLocalBounds().toFloat();
-    fillWell (g, b, 10.0f);
+    const auto& p = kotoba::paletteFor (*this);
+    const auto area = fillDisplay (g, *this, p);
 
-    constexpr float pad = 5.0f;
-    const float size = std::min (b.getWidth(), b.getHeight()) - 2.0f * pad;
-    const auto px = [&] (float db) { return pad + (db + 60.0f) / 60.0f * size; };
-    const auto py = [&] (float db) { return pad + size - (db + 60.0f) / 60.0f * size; };
+    constexpr float pad = 6.0f;
+    const float size = std::min (area.getWidth(), area.getHeight()) - 2.0f * pad;
+    const float x0 = area.getX() + pad, y0 = area.getY() + pad;
+    const auto px = [&] (float db) { return x0 + (db + 60.0f) / 60.0f * size; };
+    const auto py = [&] (float db) { return y0 + size - (db + 60.0f) / 60.0f * size; };
+
+    // Grid every 12 dB
+    std::vector<kotoba::display::GridLine> verticals, horizontals;
+    for (int db : { -48, -36, -24, -12 })
+    {
+        verticals.push_back ({ (px ((float) db) - area.getX()) / area.getWidth(), {} });
+        horizontals.push_back ({ proportionY (area, py ((float) db)), {} });
+    }
+    kotoba::display::paintGrid (g, area, verticals, horizontals, p, kotoba::fontFor (*this, kotoba::type::valueSm));
 
     const float thr = watcher.value (threshold), r = watcher.value (ratio), k = watcher.value (knee);
     const bool enabled = watcher.value (on) > 0.5f;
     const auto gain = [&] (float in) { return enabled ? Compressor::gainComputer (in - thr, r, k) : 0.0f; };
 
-    g.setColour (colours::track);
+    // 1:1 reference and threshold
+    g.setColour (p.line);
     g.drawDashedLine ({ px (-60.0f), py (-60.0f), px (0.0f), py (0.0f) }, dashes, 2, 1.0f);
     const float dashesShort[] { 3.0f, 3.0f };
-    g.drawDashedLine ({ px (thr), pad, px (thr), pad + size }, dashesShort, 2, 1.0f);
+    g.drawDashedLine ({ px (thr), y0, px (thr), y0 + size }, dashesShort, 2, 1.0f);
 
     juce::Path curve;
     for (float in = -60.0f; in <= 0.001f; in += 0.5f)
     {
-        const juce::Point<float> p (px (in), py (in + gain (in)));
-        in <= -60.0f ? curve.startNewSubPath (p) : curve.lineTo (p);
+        const juce::Point<float> pt (px (in), py (in + gain (in)));
+        in <= -60.0f ? curve.startNewSubPath (pt) : curve.lineTo (pt);
     }
-
-    g.setColour (enabled ? colours::accent : colours::inactive);
-    g.strokePath (curve, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    kotoba::display::paintCurve (g, curve, p, std::nanf (""), ! enabled);
 
     // Operating point: the input level whose static gain equals the measured reduction.
     if (enabled && reduction < -0.05f)
@@ -362,11 +352,7 @@ void CompressorGraph::paint (juce::Graphics& g)
         }
 
         const float in = std::min (0.0f, 0.5f * (lo + hi));
-        const auto p = juce::Point<float> (px (in), py (in + gain (in)));
-        g.setColour (colours::text);
-        g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre (p));
-        g.setColour (colours::well);
-        g.drawEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre (p), 2.0f);
+        kotoba::display::paintHandle (g, { px (in), py (in + gain (in)) }, p, true);
     }
 }
 } // namespace koe::ui

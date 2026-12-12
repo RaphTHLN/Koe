@@ -54,21 +54,24 @@ target_sources(Koe
         Source/PluginEditor.cpp
         Source/Parameters.cpp
         Source/DSP/Denoiser.cpp
-        Source/UI/KoeLookAndFeel.cpp
+        Source/UI/Format.cpp
         Source/UI/Widgets.cpp
         Source/UI/Graphs.cpp)
 
-# Fonts embedded in the plugin (SIL OFL 1.1, licences in Resources/Fonts).
-juce_add_binary_data(KoeAssets
-    NAMESPACE KoeAssets
-    HEADER_NAME KoeAssets.h
-    SOURCES
-        Resources/Fonts/Inter-Regular.ttf
-        Resources/Fonts/Inter-SemiBold.ttf
-        Resources/Fonts/SpaceGrotesk-SemiBold-Koe.ttf
-        Resources/Fonts/NotoSansJP-Bold-Koe.ttf)
+# --- Kotoba Audio design system ---------------------------------------------
+# UI module (tokens, fonts, LookAndFeel, components). Uses the sibling checkout
+# ../DesignSystem when present, otherwise downloads it.
+set(KOTOBA_DESIGN_SYSTEM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../DesignSystem" CACHE PATH "Kotoba Audio design system")
+if(NOT EXISTS "${KOTOBA_DESIGN_SYSTEM_DIR}/juce/KotobaUI.cmake")
+    include(FetchContent)
+    FetchContent_Declare(KotobaDesignSystem GIT_REPOSITORY https://github.com/kotoba-audio/DesignSystem.git GIT_TAG main GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(KotobaDesignSystem)
+    set(KOTOBA_DESIGN_SYSTEM_DIR "${kotobadesignsystem_SOURCE_DIR}")
+endif()
+include("${KOTOBA_DESIGN_SYSTEM_DIR}/juce/KotobaUI.cmake")
+kotoba_ui_add_to(Koe)
 
-# The UI strings are UTF-8 (French).
+# The UI strings are UTF-8.
 if(MSVC)
     target_compile_options(Koe PRIVATE /utf-8)
 endif()
@@ -82,7 +85,6 @@ target_compile_definitions(Koe
 target_link_libraries(Koe
     PRIVATE
         rnnoise
-        KoeAssets
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags

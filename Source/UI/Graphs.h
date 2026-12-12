@@ -1,7 +1,8 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include "KoeLookAndFeel.h"
+#include <kotoba_ui/kotoba_ui.h>
+#include "Format.h"
 
 namespace koe::ui
 {
@@ -27,7 +28,7 @@ private:
 };
 
 //==============================================================================
-/** High-pass response (20 Hz .. 20 kHz, 0 .. -36 dB). */
+/** High-pass response (20 Hz .. 20 kHz, 0 .. -36 dB), drawn with kotoba::display. */
 class HighPassGraph : public juce::Component
 {
 public:
@@ -40,7 +41,7 @@ private:
 };
 
 //==============================================================================
-/** EQ response with draggable band nodes: drag = frequency and gain,
+/** EQ response with draggable band handles (L, 1, 2, H): drag = frequency and gain,
     mouse wheel = Q (mid bands), double-click = gain back to 0 dB. */
 class EqGraph : public juce::Component
 {

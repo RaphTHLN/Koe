@@ -4,58 +4,33 @@ namespace koe::ui
 {
 namespace
 {
-constexpr float pi = juce::MathConstants<float>::pi;
-constexpr float arcStart = pi * 1.25f; // 7:30
-constexpr float arcSweep = pi * 1.5f;  // to 4:30
-
-void fillRounded (juce::Graphics& g, juce::Rectangle<float> r, float radius, juce::Colour c)
+int stringWidth (const juce::Font& font, const juce::String& text)
 {
-    g.setColour (c);
-    g.fillRoundedRectangle (r, radius);
+    return juce::GlyphArrangement::getStringWidthInt (font, text);
 }
+
+/** Inner area of a framed meter (same geometry as kotoba::Meter). */
+juce::Rectangle<float> meterInner (juce::Rectangle<float> bounds) { return bounds.reduced (3.0f); }
 } // namespace
 
 //==============================================================================
-Knob::Spec Knob::specFor (Size s)
+ParamKnob::ParamKnob (APVTS& state, const char* paramId, const juce::String& knobName, Size initialSize,
+                      Formatter format, bool bipolar)
+    : kotoba::Knob (knobName, initialSize)
 {
-    switch (s)
-    {
-        case Size::small: return { 44.0f, 9.0f, 6.0f, 12.0f, 11.0f };
-        case Size::large: return { 104.0f, 6.0f, 3.5f, 16.0f, 13.0f };
-        case Size::medium: break;
-    }
-    return { 60.0f, 8.0f, 5.0f, 13.0f, 12.0f };
-}
+    setBipolar (bipolar);
+    slider.setMouseDragSensitivity (220);
+    slider.setPopupMenuEnabled (false);
+    slider.setMouseCursor (juce::MouseCursor::PointingHandCursor);
 
-juce::Rectangle<int> Knob::preferredSize (Size s, bool withCaption)
-{
-    switch (s)
-    {
-        case Size::small: return { 68, 88 + (withCaption ? 18 : 0) };
-        case Size::large: return { 132, 160 + (withCaption ? 20 : 0) };
-        case Size::medium: break;
-    }
-    return { 84, 104 + (withCaption ? 18 : 0) };
-}
-
-Knob::Knob (APVTS& state, const char* paramId, const juce::String& labelText, Size s, Formatter f, bool isBipolar)
-    : label (labelText), size (s), format (std::move (f)), bipolar (isBipolar)
-{
-    setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    setMouseDragSensitivity (220);
-    setPopupMenuEnabled (false);
-    setRepaintsOnMouseActivity (true);
-    setMouseCursor (juce::MouseCursor::PointingHandCursor);
-    setTitle (label);
-
-    attachment = std::make_unique<APVTS::SliderAttachment> (state, paramId, *this);
+    attachment = std::make_unique<APVTS::SliderAttachment> (state, paramId, slider);
+    slider.textFromValueFunction = std::move (format); // after the attachment, which installs its own
 
     if (auto* p = state.getParameter (paramId))
-        setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
+        slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
 }
 
-void Knob::setCaption (const juce::String& newCaption)
+void ParamKnob::setCaption (const juce::String& newCaption)
 {
     if (caption != newCaption)
     {
@@ -64,204 +39,63 @@ void Knob::setCaption (const juce::String& newCaption)
     }
 }
 
-void Knob::setActive (bool shouldBeActive)
+int ParamKnob::getTotalHeight() const
 {
-    if (active != shouldBeActive)
-    {
-        active = shouldBeActive;
-        repaint();
-    }
+    return getIdealHeight() + captionHeight;
 }
 
-void Knob::paint (juce::Graphics& g)
+void ParamKnob::paint (juce::Graphics& g)
 {
-    const auto spec = specFor (size);
-    const float width = (float) getWidth();
-    const float scale = spec.dial / 100.0f; // geometry below is in the mockup's 0..100 units
-    const juce::Point<float> centre (width * 0.5f, spec.dial * 0.5f);
-    const float radius = 42.0f * scale;
-    const juce::PathStrokeType arcStroke (spec.stroke * scale, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
-    const float amount = (float) juce::jlimit (0.0, 1.0, valueToProportionOfLength (getValue()));
+    kotoba::Knob::paint (g);
 
-    // Track: a groove cut into the surface (dark, lit on its lower edge)
-    juce::Path track;
-    track.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, arcStart, arcStart + arcSweep, true);
-    g.setColour (colours::shadowLight.withMultipliedAlpha (1.6f));
-    g.strokePath (track, arcStroke, juce::AffineTransform::translation (0.0f, 1.0f));
-    g.setColour (colours::well);
-    g.strokePath (track, arcStroke);
+    if (caption.isEmpty())
+        return;
 
-    // Value arc (from the centre for bipolar parameters)
-    const float from = bipolar ? std::min (amount, 0.5f) : 0.0f;
-    const float to = bipolar ? std::max (amount, 0.5f) : amount;
-    g.setColour (active ? colours::accent : colours::inactive);
-
-    if (to - from > 0.004f)
-    {
-        juce::Path arc;
-        arc.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, arcStart + from * arcSweep, arcStart + to * arcSweep, true);
-        g.strokePath (arc, arcStroke);
-    }
-    else
-    {
-        const float dot = spec.stroke * scale;
-        g.fillEllipse (juce::Rectangle<float> (dot, dot).withCentre (centre.getPointOnCircumference (radius, arcStart + from * arcSweep)));
-    }
-
-    // Body: a raised dome
-    const float bodyDiameter = 62.0f * scale;
-    const auto body = juce::Rectangle<float> (bodyDiameter, bodyDiameter).withCentre (centre);
-    juce::Path dome;
-    dome.addEllipse (body);
-    neo::raised (g, dome, 1.0f + 5.0f * scale, colours::knobBody);
-
-    if (isMouseOverOrDragging())
-    {
-        g.setColour (colours::knobEdgeHover);
-        g.drawEllipse (body, std::max (1.0f, 1.5f * scale));
-    }
-
-    // Pointer
-    const float angle = arcStart + amount * arcSweep;
-    juce::Path pointer;
-    pointer.startNewSubPath (centre.getPointOnCircumference (11.0f * scale, angle));
-    pointer.lineTo (centre.getPointOnCircumference (25.0f * scale, angle));
-    g.setColour (active ? colours::text : colours::textDim);
-    g.strokePath (pointer, juce::PathStrokeType (spec.pointer * scale, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    // Texts
-    float y = spec.dial + 4.0f;
-    const float valueHeight = spec.valueSize * 1.25f;
-    drawText (g, format (getValue()), { 0.0f, y, width, valueHeight }, fonts->semiBold (spec.valueSize),
-              active ? colours::text : colours::textDim, juce::Justification::centred);
-
-    y += valueHeight + 4.0f;
-    const float labelHeight = spec.labelSize * 1.25f;
-    drawText (g, label, { 0.0f, y, width, labelHeight }, fonts->regular (spec.labelSize), colours::textDim, juce::Justification::centred);
-
-    if (caption.isNotEmpty())
-    {
-        y += labelHeight + 6.0f;
-        drawText (g, caption, { 0.0f, y, width, 14.0f }, fonts->regular (11.0f), colours::textDim, juce::Justification::centred);
-    }
+    // Below the knob's name (16 px) and value (15 px) lines.
+    const auto top = slider.getBottom() + kotoba::space::sm + 16 + 15 + kotoba::space::xxs;
+    g.setColour (kotoba::paletteFor (*this).textMuted);
+    g.setFont (kotoba::fontFor (*this, kotoba::type::valueSm));
+    g.drawFittedText (caption, getLocalBounds().withTrimmedTop (top).removeFromTop (captionHeight - 1),
+                      juce::Justification::centred, 1, 0.9f);
 }
 
 //==============================================================================
-PowerToggle::PowerToggle (APVTS& state, const char* paramId, const juce::String& accessibleName)
+PowerSwitch::PowerSwitch (APVTS& state, const char* paramId, const juce::String& accessibleName,
+                          const juce::String& label)
+    : juce::ToggleButton (label)
 {
     setTitle (accessibleName);
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
     attachment = std::make_unique<APVTS::ButtonAttachment> (state, paramId, *this);
 }
 
-void PowerToggle::paintButton (juce::Graphics& g, bool highlighted, bool)
+int PowerSwitch::getIdealWidth() const
 {
-    const auto b = getLocalBounds().toFloat().withSizeKeepingCentre ((float) width, (float) height);
-    const bool on = getToggleState();
+    constexpr int switchWidth = 38; // kotoba::LookAndFeel::drawToggleButton: 36 px + 1 px each side
+    if (getButtonText().isEmpty())
+        return switchWidth;
 
-    auto pill = on ? colours::accent : colours::well;
-    if (highlighted)
-        pill = pill.brighter (0.08f);
-
-    neo::inset (g, neo::rounded (b, b.getHeight() * 0.5f), 1.5f, pill);
-
-    const float knobX = on ? b.getRight() - 12.0f : b.getX() + 12.0f;
-    const auto thumb = juce::Rectangle<float> (18.0f, 18.0f).withCentre ({ knobX, b.getCentreY() });
-    juce::Path thumbShape;
-    thumbShape.addEllipse (thumb);
-    neo::raised (g, thumbShape, 1.5f, on ? colours::knobBody : colours::knobBody.darker (0.15f));
-
-    g.setColour (on ? colours::accent : colours::textFaint);
-    g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f).withCentre (thumb.getCentre()));
+    const auto font = kotoba::fontFor (*this, kotoba::type::label);
+    return switchWidth + kotoba::space::sm + stringWidth (font, kotoba::applyCase (getButtonText(), kotoba::type::label)) + 2;
 }
 
 //==============================================================================
-class SegmentedControl::Segment : public juce::Button
+ChoiceSelector::ChoiceSelector (APVTS& state, const char* paramId, const juce::StringArray& labels)
+    : kotoba::Segmented (labels)
 {
-public:
-    Segment (const juce::String& segmentText, SegmentedControl& ownerControl)
-        : juce::Button (segmentText), owner (ownerControl)
-    {
-        setTitle (segmentText);
-        setMouseCursor (juce::MouseCursor::PointingHandCursor);
-    }
-
-    void paintButton (juce::Graphics& g, bool highlighted, bool) override
-    {
-        const auto b = getLocalBounds().toFloat();
-        const bool selected = getToggleState();
-        const bool accentStyle = owner.style == Style::accent;
-
-        const auto textColour = selected ? (accentStyle ? colours::background : colours::text)
-                                         : (highlighted ? colours::text : colours::textDim);
-
-        drawText (g, getButtonText(), b, fonts->semiBold (owner.vertical ? 12.0f : 13.0f), textColour, juce::Justification::centred);
-    }
-
-private:
-    SegmentedControl& owner;
-    juce::SharedResourcePointer<Fonts> fonts;
-};
-
-SegmentedControl::SegmentedControl (APVTS& state, const char* paramId, const juce::StringArray& labels,
-                                    bool isVertical, Style controlStyle)
-    : vertical (isVertical), style (controlStyle)
-{
-    for (int i = 0; i < labels.size(); ++i)
-    {
-        auto* segment = segments.add (new Segment (labels[i], *this));
-        segment->onClick = [this, i]
-        {
-            if (attachment != nullptr)
-                attachment->setValueAsCompleteGesture ((float) i);
-        };
-        addAndMakeVisible (segment);
-    }
-
     if (auto* p = state.getParameter (paramId))
     {
         setTitle (p->getName (64));
-        attachment = std::make_unique<juce::ParameterAttachment> (*p, [this] (float v) { select (juce::roundToInt (v)); });
+        attachment = std::make_unique<juce::ParameterAttachment> (
+            *p, [this] (float v) { setSelectedIndex (juce::roundToInt (v), juce::dontSendNotification); });
         attachment->sendInitialUpdate();
     }
-}
 
-SegmentedControl::~SegmentedControl() = default;
-
-void SegmentedControl::select (int index)
-{
-    for (int i = 0; i < segments.size(); ++i)
-        segments[i]->setToggleState (i == index, juce::dontSendNotification);
-    repaint();
-}
-
-void SegmentedControl::paint (juce::Graphics& g)
-{
-    const auto b = getLocalBounds().toFloat();
-    neo::inset (g, neo::rounded (b, 10.0f), 2.5f);
-
-    for (auto* segment : segments)
-        if (segment->getToggleState())
-            neo::raised (g, neo::rounded (segment->getBounds().toFloat(), 7.0f), 2.0f,
-                         style == Style::accent ? colours::accent : colours::raised);
-}
-
-void SegmentedControl::resized()
-{
-    constexpr int gap = 3;
-    auto inner = getLocalBounds().reduced (4);
-    const int n = segments.size();
-    if (n == 0)
-        return;
-
-    const int total = vertical ? inner.getHeight() : inner.getWidth();
-    const int each = (total - gap * (n - 1)) / n;
-
-    for (auto* segment : segments)
+    onChange = [this] (int index)
     {
-        segment->setBounds (vertical ? inner.removeFromTop (each) : inner.removeFromLeft (each));
-        vertical ? inner.removeFromTop (gap) : inner.removeFromLeft (gap);
-    }
+        if (attachment != nullptr)
+            attachment->setValueAsCompleteGesture ((float) index);
+    };
 }
 
 //==============================================================================
@@ -283,306 +117,417 @@ ValueBox::ValueBox (APVTS& state, const char* paramId, const juce::String& label
         setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
 }
 
-void ValueBox::setActive (bool shouldBeActive)
+void ValueBox::paint (juce::Graphics& g)
 {
-    if (active != shouldBeActive)
+    const auto& p = kotoba::paletteFor (*this);
+    const auto b = getLocalBounds();
+
+    g.setColour (isMouseOverOrDragging() ? p.bgHover : p.bg);
+    g.fillRect (b);
+    g.setColour (p.frame);
+    g.drawRect (b, kotoba::size::border);
+
+    auto inner = b.reduced (kotoba::space::sm + 2, kotoba::space::xs + 2);
+    g.setColour (p.textMuted);
+    g.setFont (kotoba::fontFor (*this, kotoba::type::caption));
+    g.drawFittedText (kotoba::applyCase (label, kotoba::type::caption), inner.removeFromTop (inner.getHeight() / 2),
+                      juce::Justification::centredLeft, 1);
+
+    g.setColour (p.text);
+    g.setFont (kotoba::fontFor (*this, kotoba::type::value));
+    g.drawFittedText (format (getValue()), inner, juce::Justification::centredLeft, 1, 0.85f);
+}
+
+//==============================================================================
+LevelMeter::LevelMeter() : kotoba::Meter (Orientation::vertical, 24)
+{
+    setRange (minDb, maxDb);
+}
+
+void LevelMeter::setCeiling (std::optional<float> db)
+{
+    if (ceilingDb != db)
     {
-        active = shouldBeActive;
+        ceilingDb = db;
         repaint();
     }
 }
 
-void ValueBox::paint (juce::Graphics& g)
+void LevelMeter::paint (juce::Graphics& g)
 {
-    const auto b = getLocalBounds().toFloat();
-    neo::inset (g, neo::rounded (b, 8.0f), 2.0f);
+    kotoba::Meter::paint (g);
 
-    if (isMouseOverOrDragging())
-    {
-        g.setColour (colours::cardBorder);
-        g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
-    }
+    if (! ceilingDb.has_value())
+        return;
 
-    const float w = b.getWidth() - 16.0f;
-    drawText (g, label, { 8.0f, 6.0f, w, 12.5f }, fonts->regular (10.0f), colours::textDim);
-    drawText (g, format (getValue()), { 8.0f, 20.5f, w, 15.0f }, fonts->semiBold (12.0f),
-              active ? colours::text : colours::textDim);
+    // The limiter's ceiling: an ink rule across the meter.
+    const auto inner = meterInner (getLocalBounds().toFloat());
+    const auto proportion = juce::jlimit (0.0f, 1.0f, (*ceilingDb - minDb) / (maxDb - minDb));
+    const auto y = inner.getBottom() - proportion * inner.getHeight();
+    g.setColour (kotoba::paletteFor (*this).text);
+    g.fillRect (juce::Rectangle<float> (0.0f, y - 1.0f, (float) getWidth(), 2.0f));
 }
 
 //==============================================================================
-VerticalMeter::VerticalMeter (Mode m, float width, float height, juce::Colour fillColour)
-    : mode (m), barWidth (width), barHeight (height), fill (fillColour)
+ReductionMeter::ReductionMeter (float rangeDb, int numSegments)
+    : range (rangeDb), segments (numSegments)
 {
     setInterceptsMouseClicks (false, false);
 }
 
-juce::Rectangle<int> VerticalMeter::preferredSize() const
+void ReductionMeter::setReductionDb (float db)
 {
-    const int textLines = caption.isNotEmpty() ? 2 : 1;
-    return { (showScale ? 28 : 0) + 36, (int) std::ceil (barHeight) + textLines * 20 };
+    const auto lit = [this] (float v) { return juce::roundToInt (juce::jlimit (0.0f, 1.0f, -v / range) * (float) segments); };
+    if (lit (db) != lit (reduction))
+        repaint();
+    reduction = db;
 }
 
-float VerticalMeter::proportion (float db) const
+void ReductionMeter::paint (juce::Graphics& g)
 {
-    if (mode == Mode::level)
-        return juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
-    return juce::jlimit (0.0f, 1.0f, -db / reductionRange);
-}
+    const auto& p = kotoba::paletteFor (*this);
+    const auto bounds = getLocalBounds().toFloat();
 
-bool VerticalMeter::setValues (float valueDb, float peakDb)
-{
-    juce::String text;
-    if (mode == Mode::level)
-        text = valueDb <= -59.5f ? u8 ("\xe2\x88\x92\xe2\x88\x9e") : fmt::number (valueDb, 0);
-    else
-        text = fmt::number (std::min (0.0f, valueDb), 1);
+    g.setColour (p.frame);
+    g.drawRect (bounds, (float) kotoba::size::border);
 
-    const bool changed = std::abs (proportion (valueDb) - proportion (value)) > 0.002f
-                      || std::abs (proportion (peakDb) - proportion (peak)) > 0.002f
-                      || text != shownText;
+    const auto inner = meterInner (bounds);
+    const auto gap = (float) kotoba::size::meterSegmentGap;
+    const auto segLength = (inner.getHeight() - gap * (float) (segments - 1)) / (float) segments;
+    const auto lit = juce::roundToInt (juce::jlimit (0.0f, 1.0f, -reduction / range) * (float) segments);
 
-    value = valueDb;
-    peak = peakDb;
-
-    if (changed)
+    for (int i = 0; i < segments; ++i)
     {
-        shownText = text;
+        g.setColour (i < lit ? p.value : p.ledOff);
+        g.fillRect (juce::Rectangle<float> (inner.getX(), inner.getY() + (float) i * (segLength + gap), inner.getWidth(), segLength));
+    }
+}
+
+//==============================================================================
+MeterScale::MeterScale (std::vector<float> marksDb, float min, float max)
+    : marks (std::move (marksDb)), minDb (min), maxDb (max)
+{
+    setInterceptsMouseClicks (false, false);
+}
+
+void MeterScale::paint (juce::Graphics& g)
+{
+    const auto& p = kotoba::paletteFor (*this);
+    const auto font = kotoba::fontFor (*this, kotoba::type::valueSm);
+    const auto inner = meterInner (getLocalBounds().toFloat());
+    const auto h = font.getHeight();
+
+    g.setFont (font);
+    g.setColour (p.textMuted);
+    for (auto db : marks)
+    {
+        const auto y = inner.getBottom() - juce::jlimit (0.0f, 1.0f, (db - minDb) / (maxDb - minDb)) * inner.getHeight();
+        const auto top = juce::jlimit (0.0f, (float) getHeight() - h, y - h * 0.5f);
+        g.drawText (fmt::number (db, 0), juce::Rectangle<float> (0.0f, top, (float) getWidth(), h),
+                    juce::Justification::centredRight, false);
+    }
+}
+
+//==============================================================================
+Readout::Readout (const juce::String& captionText) : caption (captionText)
+{
+    setInterceptsMouseClicks (false, false);
+}
+
+void Readout::setValue (const juce::String& text)
+{
+    if (value != text)
+    {
+        value = text;
         repaint();
     }
-    return changed;
 }
 
-void VerticalMeter::paint (juce::Graphics& g)
+void Readout::paint (juce::Graphics& g)
 {
-    float x = 0.0f;
-
-    if (showScale && mode == Mode::level)
-    {
-        const auto font = fonts->regular (10.0f);
-        for (float db : { 0.0f, -24.0f, -60.0f })
-        {
-            const float y = barHeight * (1.0f - proportion (db));
-            const float top = juce::jlimit (0.0f, barHeight - 12.0f, y - 6.0f);
-            drawText (g, fmt::number (db, 0), { 0.0f, top, 22.0f, 12.0f }, font, colours::textFaint, juce::Justification::centredRight);
-        }
-        x = 28.0f;
-    }
-
-    const float columnWidth = (float) getWidth() - x;
-    const juce::Rectangle<float> bar (x + (columnWidth - barWidth) * 0.5f, 0.0f, barWidth, barHeight);
-
-    neo::insetFast (g, bar, barWidth * 0.5f);
-    {
-        juce::Graphics::ScopedSaveState save (g);
-        g.reduceClipRegion (neo::rounded (bar, barWidth * 0.5f));
-
-        const float p = proportion (value) * barHeight;
-        g.setColour (fill);
-
-        if (mode == Mode::level)
-        {
-            g.fillRect (bar.withTop (bar.getBottom() - p));
-
-            if (peak > -59.5f)
-            {
-                g.setColour (colours::text);
-                g.fillRect (bar.withHeight (2.0f).withY (bar.getBottom() - proportion (peak) * barHeight));
-            }
-
-            if (ceilingDb.has_value())
-            {
-                g.setColour (colours::accent);
-                g.fillRect (bar.withHeight (1.0f).withY (bar.getBottom() - proportion (*ceilingDb) * barHeight));
-            }
-        }
-        else
-        {
-            g.fillRect (bar.withHeight (p));
-        }
-    }
-
-    float y = barHeight + 6.0f;
-    const juce::Rectangle<float> textColumn (x - 8.0f, 0.0f, columnWidth + 16.0f, 14.0f);
+    const auto& p = kotoba::paletteFor (*this);
+    auto area = getLocalBounds();
 
     if (caption.isNotEmpty())
     {
-        drawText (g, caption, textColumn.withY (y), fonts->regular (11.0f), colours::textDim, juce::Justification::centred);
-        y += 20.0f;
+        g.setColour (p.textMuted);
+        g.setFont (kotoba::fontFor (*this, kotoba::type::caption));
+        g.drawFittedText (kotoba::applyCase (caption, kotoba::type::caption), area.removeFromTop (16),
+                          juce::Justification::centred, 1);
+        area.removeFromTop (kotoba::space::xxs);
     }
 
-    drawText (g, shownText, textColumn.withY (y), fonts->semiBold (11.0f),
-              mode == Mode::level && caption.isEmpty() ? colours::textDim : colours::text, juce::Justification::centred);
+    g.setColour (p.text);
+    g.setFont (kotoba::fontFor (*this, kotoba::type::valueSm));
+    g.drawFittedText (value, area.removeFromTop (16), juce::Justification::centred, 1, 0.8f);
 }
 
 //==============================================================================
-HorizontalBar::HorizontalBar (const juce::String& labelText, juce::Colour fillColour)
-    : label (labelText), fill (fillColour)
+BarMeter::BarMeter (const juce::String& labelText, Tone barTone)
+    : label (labelText), tone (barTone)
 {
     setInterceptsMouseClicks (false, false);
 }
 
-bool HorizontalBar::setValue (float proportion, const juce::String& newText)
+void BarMeter::setValue (float proportion, const juce::String& newText)
 {
     proportion = juce::jlimit (0.0f, 1.0f, proportion);
-    const bool changed = std::abs (proportion - amount) > 0.003f || newText != text;
-
-    if (changed)
+    if (std::abs (proportion - amount) > 0.003f || newText != text)
     {
         amount = proportion;
         text = newText;
         repaint();
     }
-    return changed;
 }
 
-void HorizontalBar::paint (juce::Graphics& g)
+void BarMeter::paint (juce::Graphics& g)
 {
-    const float w = (float) getWidth();
-    drawText (g, label, { 0.0f, 0.0f, w, 14.0f }, fonts->regular (11.0f), colours::textDim);
-    drawText (g, text, { 0.0f, 0.0f, w, 14.0f }, fonts->semiBold (11.0f), colours::text, juce::Justification::centredRight);
+    const auto& p = kotoba::paletteFor (*this);
+    auto area = getLocalBounds();
+    auto line = area.removeFromTop (16);
 
-    const juce::Rectangle<float> track (0.0f, 22.0f, w, 8.0f);
-    neo::insetFast (g, track, 4.0f);
+    g.setColour (p.text);
+    g.setFont (kotoba::fontFor (*this, kotoba::type::valueSm));
+    g.drawText (text, line, juce::Justification::centredRight, false);
 
-    if (amount > 0.0f)
-        fillRounded (g, track.withWidth (std::max (8.0f, w * amount)), 4.0f, fill);
-}
+    g.setColour (p.textMuted);
+    g.setFont (kotoba::fontFor (*this, kotoba::type::caption));
+    g.drawText (kotoba::applyCase (label, kotoba::type::caption), line, juce::Justification::centredLeft, true);
 
-//==============================================================================
-void StatusChip::setContent (const juce::String& newText, std::optional<juce::Colour> newDot, juce::Colour newTextColour)
-{
-    text = newText;
-    dot = newDot;
-    textColour = newTextColour;
-    repaint();
-}
+    const auto bar = area.removeFromBottom (12).toFloat();
+    g.setColour (p.frame);
+    g.drawRect (bar, (float) kotoba::size::border);
 
-int StatusChip::getIdealWidth() const
-{
-    return 28 + (dot.has_value() ? 16 : 0) + (int) std::ceil (textWidth (fonts->regular (12.0f), text));
-}
+    const auto inner = meterInner (bar);
+    const auto gap = (float) kotoba::size::meterSegmentGap;
+    const int segments = juce::jmax (4, juce::roundToInt (inner.getWidth() / 9.0f));
+    const auto segLength = (inner.getWidth() - gap * (float) (segments - 1)) / (float) segments;
+    const auto lit = juce::roundToInt (amount * (float) segments);
+    const auto on = tone == Tone::success ? p.success : p.value;
 
-void StatusChip::paint (juce::Graphics& g)
-{
-    const auto b = getLocalBounds().toFloat();
-    neo::inset (g, neo::rounded (b, b.getHeight() * 0.5f), 2.0f, colours::surface.darker (0.12f));
-
-    float x = 14.0f;
-    if (dot.has_value())
+    for (int i = 0; i < segments; ++i)
     {
-        g.setColour (*dot);
-        g.fillEllipse (x, b.getCentreY() - 4.0f, 8.0f, 8.0f);
-        x += 16.0f;
+        g.setColour (i < lit ? on : p.ledOff);
+        g.fillRect (juce::Rectangle<float> (inner.getX() + (float) i * (segLength + gap), inner.getY(), segLength, inner.getHeight()));
     }
-
-    drawText (g, text, { x, 0.0f, b.getWidth() - x - 10.0f, b.getHeight() }, fonts->regular (12.0f), textColour);
 }
 
 //==============================================================================
-void GateIndicator::setState (State newState)
+namespace
 {
-    if (state != newState)
+constexpr int markSize = 8;
+constexpr int markGap = 6;
+constexpr int runGap = 6;
+constexpr int groupGap = kotoba::space::md;
+} // namespace
+
+InfoLine::InfoLine (bool isLarge) : large (isLarge)
+{
+    setInterceptsMouseClicks (false, false);
+}
+
+void InfoLine::setRuns (std::vector<Run> newRuns)
+{
+    const auto same = newRuns.size() == runs.size()
+                      && std::equal (runs.begin(), runs.end(), newRuns.begin(), [] (const Run& a, const Run& b)
+                                     { return a.text == b.text && a.kind == b.kind && a.tone == b.tone
+                                              && a.mark == b.mark && a.newGroup == b.newGroup; });
+    if (! same)
     {
-        state = newState;
+        runs = std::move (newRuns);
         repaint();
     }
 }
 
-void GateIndicator::paint (juce::Graphics& g)
+juce::Font InfoLine::fontFor (const Run& run) const
 {
-    const auto colour = state == State::open ? colours::meter : (state == State::closed ? colours::textDim : colours::textFaint);
-    const auto text = state == State::open ? u8 ("Ouvert") : (state == State::closed ? u8 ("Ferm\xc3\xa9") : u8 ("Coup\xc3\xa9"));
-
-    const float cy = (float) getHeight() * 0.5f;
-    g.setColour (colour);
-    g.fillEllipse (0.0f, cy - 3.0f, 6.0f, 6.0f);
-    drawText (g, text, { 11.0f, 0.0f, (float) getWidth() - 11.0f, (float) getHeight() }, fonts->regular (11.0f), colour);
+    if (run.kind == Kind::mono)
+        return kotoba::fontFor (*this, kotoba::type::valueSm);
+    return kotoba::fontFor (*this, large ? kotoba::type::label : kotoba::type::caption);
 }
-} // namespace koe::ui
 
-namespace koe::ui
+int InfoLine::runWidth (const Run& run) const
 {
+    const auto& style = large ? kotoba::type::label : kotoba::type::caption;
+    const auto text = run.kind == Kind::word ? kotoba::applyCase (run.text, style) : run.text;
+    return (run.mark != Mark::none ? markSize + markGap : 0) + stringWidth (fontFor (run), text);
+}
+
+int InfoLine::getIdealWidth() const
+{
+    int w = 0;
+    for (size_t i = 0; i < runs.size(); ++i)
+    {
+        if (i > 0)
+            w += runs[i].newGroup ? 2 * groupGap + 1 : runGap;
+        w += runWidth (runs[i]);
+    }
+    return w + 2;
+}
+
+void InfoLine::paint (juce::Graphics& g)
+{
+    const auto& p = kotoba::paletteFor (*this);
+    const auto& style = large ? kotoba::type::label : kotoba::type::caption;
+    const auto total = getIdealWidth();
+    const auto h = (float) getHeight();
+
+    float x = 0.0f;
+    if (justification.testFlags (juce::Justification::right))
+        x = (float) (getWidth() - total);
+    else if (justification.testFlags (juce::Justification::horizontallyCentred))
+        x = (float) (getWidth() - total) * 0.5f;
+
+    for (size_t i = 0; i < runs.size(); ++i)
+    {
+        const auto& run = runs[i];
+        if (i > 0)
+        {
+            if (run.newGroup)
+            {
+                x += (float) groupGap;
+                g.setColour (p.line);
+                g.fillRect (juce::Rectangle<float> (x, h * 0.5f - 8.0f, 1.0f, 16.0f));
+                x += 1.0f + (float) groupGap;
+            }
+            else
+            {
+                x += (float) runGap;
+            }
+        }
+
+        if (run.mark != Mark::none)
+        {
+            const auto square = juce::Rectangle<float> (x, h * 0.5f - markSize * 0.5f, (float) markSize, (float) markSize);
+            switch (run.mark)
+            {
+                case Mark::success: g.setColour (p.success); g.fillRect (square); break;
+                case Mark::muted:   g.setColour (p.textMuted); g.fillRect (square); break;
+                case Mark::hollow:  g.setColour (p.text); g.drawRect (square, 1.5f); break;
+                case Mark::none:    break;
+            }
+            x += (float) (markSize + markGap);
+        }
+
+        const auto font = fontFor (run);
+        const auto text = run.kind == Kind::word ? kotoba::applyCase (run.text, style) : run.text;
+        const auto w = (float) stringWidth (font, text);
+        g.setColour (run.tone == Tone::text ? p.text : p.textMuted);
+        g.setFont (font);
+        g.drawText (text, juce::Rectangle<float> (x, 0.0f, w + 2.0f, h), juce::Justification::centredLeft, false);
+        x += w;
+    }
+}
+
 //==============================================================================
-PillButton::PillButton (const juce::String& buttonText)
-    : juce::Button (buttonText)
+/** Text of the credits card, drawn in the card's content area. */
+class CreditsPanel::Body : public juce::Component
 {
-    setTitle (buttonText);
-    setMouseCursor (juce::MouseCursor::PointingHandCursor);
-}
+public:
+    explicit Body (juce::String v) : version (std::move (v)) { setInterceptsMouseClicks (false, false); }
 
-int PillButton::getIdealWidth() const
+    void paint (juce::Graphics& g) override
+    {
+        using namespace kotoba;
+        const auto& p = paletteFor (*this);
+        auto area = getLocalBounds().reduced (space::xl, space::lg);
+
+        // Identity, like the plugin header: K, NAME, katakana, version.
+        auto identity = area.removeFromTop (36);
+        logo::drawMark (g, identity.removeFromLeft (22).toFloat().withSizeKeepingCentre (22.0f, 22.0f), p.text);
+        identity.removeFromLeft (space::md);
+
+        const auto displayFont = fontFor (*this, type::display);
+        const auto baseline = (float) identity.getCentreY() + displayFont.getAscent() * 0.5f - 1.0f;
+        auto run = [&] (const juce::String& text, const juce::Font& font, juce::Colour colour, int gapBefore)
+        {
+            identity.removeFromLeft (gapBefore);
+            g.setColour (colour);
+            g.setFont (font);
+            g.drawSingleLineText (text, identity.getX(), (int) baseline);
+            identity.removeFromLeft (juce::GlyphArrangement::getStringWidthInt (font, text));
+        };
+        run ("KOE", displayFont, p.text, 0);
+        run (u8 ("\xe3\x82\xb3\xe3\x82\xa8"), fontFor (*this, type::kana), p.text, space::md);
+        run (version, fontFor (*this, type::valueSm), p.textMuted, space::lg);
+
+        area.removeFromTop (space::xs);
+        g.setColour (p.textMuted);
+        g.setFont (fontFor (*this, type::body));
+        g.drawText (u8 ("Vocal channel strip \xc2\xb7 Kotoba Audio"), area.removeFromTop (18), juce::Justification::centredLeft);
+
+        area.removeFromTop (space::lg);
+        g.setColour (p.line);
+        g.fillRect (area.removeFromTop (1));
+        area.removeFromTop (space::md);
+
+        auto entry = [&] (const juce::String& caption, const juce::String& text)
+        {
+            g.setColour (p.textMuted);
+            g.setFont (fontFor (*this, type::caption));
+            g.drawText (applyCase (caption, type::caption), area.removeFromTop (16), juce::Justification::centredLeft);
+            g.setColour (p.text);
+            g.setFont (fontFor (*this, type::body));
+            g.drawText (text, area.removeFromTop (18), juce::Justification::centredLeft);
+            area.removeFromTop (space::sm);
+        };
+        entry ("Libraries", u8 ("JUCE \xc2\xb7 RNNoise (Xiph.Org)"));
+        entry ("Fonts", "Unageo, JetBrains Mono, Kotoba Kana (SIL OFL 1.1)");
+
+        g.setColour (p.textMuted);
+        g.setFont (fontFor (*this, type::caption));
+        g.drawText (applyCase ("Source code", type::caption), area.removeFromTop (16), juce::Justification::centredLeft);
+        g.setColour (p.text);
+        g.setFont (fontFor (*this, type::valueSm));
+        g.drawText ("github.com/kotoba-audio/Koe", area.removeFromTop (18), juce::Justification::centredLeft);
+    }
+
+private:
+    juce::String version;
+};
+
+CreditsPanel::CreditsPanel (const juce::String& version)
+    : body (std::make_unique<Body> (version))
 {
-    return 32 + (int) std::ceil (textWidth (fonts->semiBold (12.0f), getButtonText()));
-}
+    setTitle ("Credits");
+    card.addAndMakeVisible (*body);
+    addAndMakeVisible (card);
 
-void PillButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
-{
-    // Drawn 4 px inside the bounds so the raised shadow has room.
-    const auto b = getLocalBounds().toFloat().reduced (4.0f);
-    const auto shape = neo::rounded (b, b.getHeight() * 0.5f);
-
-    if (down)
-        neo::inset (g, shape, 1.5f, colours::surface);
-    else
-        neo::raised (g, shape, 2.5f);
-
-    drawText (g, getButtonText(), b, fonts->semiBold (12.0f),
-              highlighted || down ? colours::accent : colours::text, juce::Justification::centred);
-}
-
-//==============================================================================
-CreditsPanel::CreditsPanel()
-{
-    setTitle (u8 ("Cr\xc3\xa9" "dits"));
+    kotoba::setVariant (repoButton, kotoba::ButtonVariant::ink);
     repoButton.onClick = [] { juce::URL (repositoryUrl).launchInDefaultBrowser(); };
     closeButton.onClick = [this] { setVisible (false); };
-    addAndMakeVisible (repoButton);
-    addAndMakeVisible (closeButton);
+    card.addAndMakeVisible (repoButton);
+    card.addAndMakeVisible (closeButton);
 }
 
-juce::Rectangle<float> CreditsPanel::cardBounds() const
+CreditsPanel::~CreditsPanel() = default;
+
+juce::Rectangle<int> CreditsPanel::cardBounds() const
 {
-    return getLocalBounds().toFloat().withSizeKeepingCentre (380.0f, 316.0f);
+    return getLocalBounds().withSizeKeepingCentre (440, 380);
 }
 
 void CreditsPanel::resized()
 {
-    const auto card = cardBounds().toNearestInt();
-    const int repoW = repoButton.getIdealWidth() + 8;
-    repoButton.setBounds (card.getCentreX() - repoW / 2, card.getY() + 196, repoW, 40);
-    const int closeW = closeButton.getIdealWidth() + 8;
-    closeButton.setBounds (card.getCentreX() - closeW / 2, card.getBottom() - 60, closeW, 40);
+    card.setBounds (cardBounds());
+
+    auto content = card.getContentArea();
+    auto buttons = content.removeFromBottom (kotoba::size::controlHeight + 2 * kotoba::space::lg)
+                       .reduced (kotoba::space::xl, kotoba::space::lg);
+    closeButton.setBounds (buttons.removeFromRight (110));
+    buttons.removeFromRight (kotoba::space::md);
+    repoButton.setBounds (buttons.removeFromRight (180));
+    body->setBounds (content);
 }
 
 void CreditsPanel::mouseUp (const juce::MouseEvent& e)
 {
-    if (! cardBounds().contains (e.position))
+    if (! cardBounds().contains (e.getPosition()))
         setVisible (false);
 }
 
 void CreditsPanel::paint (juce::Graphics& g)
 {
-    g.fillAll (colours::background.withAlpha (0.72f));
-
-    const auto card = cardBounds();
-    neo::raised (g, neo::rounded (card, 18.0f), 8.0f);
-
-    // Logo + name
-    const auto logo = juce::Rectangle<float> (44.0f, 44.0f).withCentre ({ card.getCentreX(), card.getY() + 52.0f });
-    neo::raised (g, neo::rounded (logo, 12.0f), 3.0f, colours::accent);
-    drawText (g, u8 ("\xe5\xa3\xb0"), logo.translated (0.0f, -1.0f), fonts->kanji (24.0f), colours::background, juce::Justification::centred);
-
-    const float w = card.getWidth();
-    drawText (g, "Koe", { card.getX(), card.getY() + 84.0f, w, 30.0f }, fonts->display (24.0f), colours::text, juce::Justification::centred);
-    drawText (g, u8 ("Channel strip vocal \xc2\xb7 Kotoba Audio"), { card.getX(), card.getY() + 114.0f, w, 16.0f }, fonts->regular (12.0f),
-              colours::textDim, juce::Justification::centred);
-
-    const auto line = [&] (const juce::String& text, float y)
-    {
-        drawText (g, text, { card.getX() + 16.0f, card.getY() + y, w - 32.0f, 14.0f }, fonts->regular (11.0f),
-                  colours::textFaint, juce::Justification::centred);
-    };
-    line (u8 ("Biblioth\xc3\xa8ques : JUCE \xc2\xb7 RNNoise (Xiph.Org)"), 146.0f);
-    line ("Polices : Inter, Space Grotesk, Noto Sans JP (SIL OFL)", 164.0f);
+    g.fillAll (kotoba::paletteFor (*this).scrim);
 }
 } // namespace koe::ui
