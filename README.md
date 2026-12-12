@@ -1,4 +1,4 @@
-![Koe, channel strip vocal](docs/banner.png)
+![Koe, vocal channel strip by Kotoba Audio](docs/banner.png)
 
 # Koe
 
